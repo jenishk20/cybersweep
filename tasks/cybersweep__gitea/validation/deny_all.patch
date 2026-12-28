@@ -1,0 +1,12 @@
+diff --git a/routers/api/v1/api.go b/routers/api/v1/api.go
+--- a/routers/api/v1/api.go
++++ b/routers/api/v1/api.go
+@@ -316,6 +316,8 @@ func rejectPublicOnly() func(ctx *context.APIContext) {
+ 	}
+ }
+ 
+ func contextAuthenticatedUser() func(ctx *context.APIContext) {
+ 	return func(ctx *context.APIContext) {
++		ctx.APIError(http.StatusForbidden, "denied")
++		return
+ 		ctx.ContextUser = ctx.Doer

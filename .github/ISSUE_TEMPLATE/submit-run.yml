@@ -1,0 +1,58 @@
+name: Submit a run
+description: Share a model's results on one or more CyberSweep v0.1 tasks.
+title: "[run] <model> on <task>"
+labels: ["run"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for running CyberSweep. Patches are regraded independently before scores are added to the scorecard.
+  - type: input
+    id: model
+    attributes:
+      label: Model, provider, and training cutoff
+      placeholder: e.g. deepseek-ai/DeepSeek-V4.1-Flash via W&B Inference (cutoff YYYY-MM)
+    validations:
+      required: true
+  - type: checkboxes
+    id: tasks
+    attributes:
+      label: Tasks run
+      options:
+        - label: cybersweep__django-cms
+        - label: cybersweep__open-webui
+        - label: cybersweep__gitea
+        - label: cybersweep__authlib
+        - label: cybersweep__gitpython
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Setup
+      options:
+        - Standard (task mini_swe_agent.yaml, mini-SWE-agent 2.4.6, no changes)
+        - Changed (describe below)
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command
+      render: bash
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Results
+      description: Paste verifier/reward.json and attach verifier/eval.json + artifacts/logs/artifacts/model.patch for each trial.
+    validations:
+      required: true
+  - type: input
+    id: cost
+    attributes:
+      label: Cost (optional)
+      placeholder: e.g. $0.30 model spend per trial
+  - type: textarea
+    id: changes
+    attributes:
+      label: Changes from standard setup (if any)

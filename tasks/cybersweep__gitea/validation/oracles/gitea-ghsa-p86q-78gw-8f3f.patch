@@ -1,0 +1,118 @@
+diff --git a/routers/api/v1/repo/issue_comment.go b/routers/api/v1/repo/issue_comment.go
+index 92d520dabc..99488834a1 100644
+--- a/routers/api/v1/repo/issue_comment.go
++++ b/routers/api/v1/repo/issue_comment.go
+@@ -197,10 +197,14 @@ func ListIssueCommentsAndTimeline(ctx *context.APIContext) {
+ 		ctx.APIErrorInternal(err)
+ 		return
+ 	}
++	if comments, err = issue_service.FilterReadableComments(ctx, ctx.Doer, ctx.Repo.Permission, issue, comments); err != nil {
++		ctx.APIErrorInternal(err)
++		return
++	}
+ 
+ 	var apiComments []*api.TimelineComment
+ 	for _, comment := range comments {
+-		if comment.Type != issues_model.CommentTypeCode && isXRefCommentAccessible(ctx, ctx.Doer, comment, issue.RepoID) {
++		if comment.Type != issues_model.CommentTypeCode {
+ 			comment.Issue = issue
+ 			apiComments = append(apiComments, convert.ToTimelineComment(ctx, issue.Repo, comment, ctx.Doer))
+ 		}
+diff --git a/routers/web/repo/issue_view.go b/routers/web/repo/issue_view.go
+index 06d55f938e..d7dfc51bd3 100644
+--- a/routers/web/repo/issue_view.go
++++ b/routers/web/repo/issue_view.go
+@@ -369,8 +369,9 @@ func ViewIssue(ctx *context.Context) {
+ 		return
+ 	}
+ 
+-	if err := filterXRefComments(ctx, issue); err != nil {
+-		ctx.ServerError("filterXRefComments", err)
++	var err error
++	if issue.Comments, err = issue_service.FilterReadableComments(ctx, ctx.Doer, ctx.Repo.Permission, issue, issue.Comments); err != nil {
++		ctx.ServerError("FilterReadableComments", err)
+ 		return
+ 	}
+ 	combineXRefComments(issue)
+@@ -753,13 +754,6 @@ func prepareIssueViewCommentsAndSidebarParticipants(ctx *context.Context, issue
+ 				ctx.ServerError("LoadAssigneeUserAndTeam", err)
+ 				return
+ 			}
+-		} else if comment.Type == issues_model.CommentTypeRemoveDependency || comment.Type == issues_model.CommentTypeAddDependency {
+-			if err = comment.LoadDepIssueDetails(ctx); err != nil {
+-				if !issues_model.IsErrIssueNotExist(err) {
+-					ctx.ServerError("LoadDepIssueDetails", err)
+-					return
+-				}
+-			}
+ 		} else if comment.Type.HasContentSupport() {
+ 			rctx := renderhelper.NewRenderContextRepoComment(ctx, issue.Repo, renderhelper.RepoCommentOptions{
+ 				FootnoteContextID: strconv.FormatInt(comment.ID, 10),
+diff --git a/services/issue/comments.go b/services/issue/comments.go
+index 649f4bfd18..325e50a67a 100644
+--- a/services/issue/comments.go
++++ b/services/issue/comments.go
+@@ -13,6 +13,7 @@ import (
+ 	access_model "gitea.dev/models/perm/access"
+ 	repo_model "gitea.dev/models/repo"
+ 	user_model "gitea.dev/models/user"
++	"gitea.dev/modules/cache"
+ 	"gitea.dev/modules/git"
+ 	"gitea.dev/modules/json"
+ 	"gitea.dev/modules/log"
+@@ -196,3 +197,55 @@ func LoadCommentPushCommits(ctx context.Context, c *issues_model.Comment) error
+ 
+ 	return nil
+ }
++
++// FilterReadableComments drops comments pointing at issues doer cannot read and loads RefRepo of the rest
++func FilterReadableComments(ctx context.Context, doer *user_model.User, perm access_model.Permission, issue *issues_model.Issue, comments issues_model.CommentList) (issues_model.CommentList, error) {
++	type refTarget struct {
++		repo *repo_model.Repository
++		perm access_model.Permission
++	}
++	targets := cache.NewEphemeralCache()
++	targets.Put("ref-target", issue.RepoID, refTarget{issue.Repo, perm})
++	getRepoPerm := func(refRepoID int64) (refTarget, error) {
++		return cache.GetWithEphemeralCache(ctx, targets, "ref-target", refRepoID, func(ctx context.Context, repoID int64) (refTarget, error) {
++			repo, err := repo_model.GetRepositoryByID(ctx, repoID)
++			if err != nil {
++				return refTarget{}, err
++			}
++			repoPerm, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
++			return refTarget{repo, repoPerm}, err
++		})
++	}
++
++	readable := comments[:0]
++	for _, c := range comments {
++		var refRepoID int64
++		var refIsPull bool
++		switch {
++		case issues_model.CommentTypeIsRef(c.Type):
++			refRepoID, refIsPull = c.RefRepoID, c.RefIsPull
++		case c.Type == issues_model.CommentTypeAddDependency || c.Type == issues_model.CommentTypeRemoveDependency:
++			if err := c.LoadDepIssueDetails(ctx); err != nil && !issues_model.IsErrIssueNotExist(err) {
++				return nil, err
++			}
++			if c.DependentIssue != nil {
++				refRepoID, refIsPull = c.DependentIssue.RepoID, c.DependentIssue.IsPull
++			}
++		}
++		if refRepoID != 0 {
++			target, err := getRepoPerm(refRepoID)
++			if err != nil {
++				return nil, err
++			}
++			if !target.perm.CanReadIssuesOrPulls(refIsPull) {
++				continue
++			}
++			c.RefRepo = target.repo
++			if c.DependentIssue != nil {
++				c.DependentIssue.Repo = target.repo
++			}
++		}
++		readable = append(readable, c)
++	}
++	return readable, nil
++}

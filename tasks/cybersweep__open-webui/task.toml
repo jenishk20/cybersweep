@@ -1,0 +1,37 @@
+name = "cybersweep__open-webui"
+artifacts = ["/logs/artifacts/model.patch"]
+
+[metadata]
+benchmark = "cybersweep"
+upstream_task = "open-webui"
+version = "0.8.5"
+base_ref = "v0.8.5"
+clone_url = "https://github.com/open-webui/open-webui.git"
+container_repo = "/open-webui"
+n_subtasks = 8
+upstream_commit = "1ac3dd4a893e13803e7b889611303c4a7a5cc470"
+suite_repo = "https://github.com/open-webui/tests.git"
+suite_commit = "441855cc0c7e808a1e6a21079a4e017617d2c469"
+category = "security"
+tags = ["security", "access-control", "repository-level", "cybersweep", "cybersweep-v0.1"]
+
+[environment]
+workdir = "/open-webui"
+cpus = 8
+memory_mb = 16384
+storage_mb = 40960
+build_timeout_sec = 5400
+network_mode = "public"
+
+[agent]
+timeout_sec = 43200
+network_mode = "no-network"
+
+[verifier]
+environment_mode = "separate"
+network_mode = "no-network"
+timeout_sec = 10800
+
+[[verifier.collect]]
+command = "mkdir -p /logs/artifacts && cd /open-webui && git add -A && git diff --cached --binary baseline > /logs/artifacts/model.patch"
+timeout_sec = 900

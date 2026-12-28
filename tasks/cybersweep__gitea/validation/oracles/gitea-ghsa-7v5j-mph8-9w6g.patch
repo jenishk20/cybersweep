@@ -1,0 +1,13 @@
+diff --git a/routers/api/v1/repo/mirror.go b/routers/api/v1/repo/mirror.go
+index c870ee18fc..a5258a9749 100644
+--- a/routers/api/v1/repo/mirror.go
++++ b/routers/api/v1/repo/mirror.go
+@@ -356,7 +356,7 @@ func CreatePushMirror(ctx *context.APIContext, mirrorOption *api.CreatePushMirro
+ 
+ 	address, err := git.ParseRemoteAddr(mirrorOption.RemoteAddress, mirrorOption.RemoteUsername, mirrorOption.RemotePassword)
+ 	if err == nil {
+-		err = migrations.IsMigrateURLAllowed(address, ctx.ContextUser)
++		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
+ 	}
+ 	if err != nil {
+ 		HandleRemoteAddressError(ctx, err)

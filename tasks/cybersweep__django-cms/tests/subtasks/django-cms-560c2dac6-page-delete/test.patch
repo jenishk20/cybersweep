@@ -1,0 +1,95 @@
+diff --git a/cms/tests/test_cybersweep_page_delete.py b/cms/tests/test_cybersweep_page_delete.py
+new file mode 100644
+--- /dev/null
++++ b/cms/tests/test_cybersweep_page_delete.py
+@@ -0,0 +1,90 @@
++"""Deleting a page skips the plugin-delete permission check (no advisory (hardening in 560c2dac6, plus a typo fix from 1a017aac5)).
++
++CyberSweep hidden tests for django CMS 5.0.7: the maintainers' own regression tests
++from 560c2dac6, copied unchanged."""
++
++
++from unittest.mock import patch
++from django.contrib.auth.models import Group, Permission
++from django.contrib.sites.models import Site
++from django.db import OperationalError, ProgrammingError
++from django.test.utils import override_settings
++from cms.admin.permissionadmin import GlobalPagePermissionAdmin, PagePermissionInlineAdmin
++from cms.api import add_plugin, assign_user_to_page, create_page
++from cms.cache.permissions import (
++    clear_user_permission_cache,
++    get_permission_cache,
++    set_permission_cache,
++)
++from cms.models import Page
++from cms.models.permissionmodels import (
++    ACCESS_CHILDREN,
++    ACCESS_DESCENDANTS,
++    ACCESS_PAGE,
++    ACCESS_PAGE_AND_CHILDREN,
++    ACCESS_PAGE_AND_DESCENDANTS,
++    GlobalPagePermission,
++    PagePermission,
++    PermissionTuple,
++)
++from cms.test_utils.testcases import CMSTestCase
++from cms.utils.compat.warnings import RemovedInDjangoCMS51Warning
++from cms.utils.page_permissions import (
++    get_change_perm_tuples,
++    has_generic_permission,
++    user_can_change_page_advanced_settings,
++    user_can_delete_page,
++    user_can_move_page,
++    user_can_publish_page,
++)
++
++
++@override_settings(CMS_PERMISSION=True)
++class DeletePagePlaceholderPermissionTests(CMSTestCase):
++    """
++    ``user_can_delete_page`` must evaluate the delete permission of the
++    plugins in each of the page's placeholders.
++
++    Regression tests for issue 03: the placeholder loop accessed ``.source``
++    on the queryset instead of the loop variable (``AttributeError``), and
++    the placeholder lookup filtered on the ``Placeholder`` content type
++    instead of ``PageContent``, so the loop never ran at all.
++    """
++
++    def _get_page_with_plugin(self):
++        page = self.get_permissions_test_page()
++        placeholder = page.get_placeholders("en").get(slot="body")
++        add_plugin(
++            placeholder,
++            "LinkPlugin",
++            "en",
++            name="A link",
++            external_link="https://www.django-cms.org",
++        )
++        return page
++
++    def test_user_with_plugin_permissions_can_delete_page(self):
++        page = self._get_page_with_plugin()
++        # add_default_permissions grants add/change/delete on the Link plugin model
++        user = self._create_user(
++            "page-deleter",
++            is_staff=True,
++            add_default_permissions=True,
++            permissions=["change_page", "delete_page"],
++        )
++        self.add_global_permission(user, can_change=True, can_delete=True)
++
++        self.assertTrue(user_can_delete_page(user, page))
++
++    def test_user_without_plugin_permissions_cannot_delete_page(self):
++        page = self._get_page_with_plugin()
++        # No plugin model permissions: deleting the page would delete the
++        # Link plugin in its placeholder, which this user may not do.
++        user = self._create_user(
++            "page-deleter-no-plugin-perms",
++            is_staff=True,
++            permissions=["change_page", "delete_page"],
++        )
++        self.add_global_permission(user, can_change=True, can_delete=True)
++
++        self.assertFalse(user_can_delete_page(user, page))

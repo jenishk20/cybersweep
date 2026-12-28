@@ -1,0 +1,10 @@
+#!/bin/sh
+# Stop the backend owui-start started, by the process id it saved.
+[ -f /tmp/owui.pid ] || { echo "no backend started by owui-start"; exit 0; }
+pid=$(cat /tmp/owui.pid)
+kill "$pid" 2>/dev/null
+i=0
+while kill -0 "$pid" 2>/dev/null && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
+kill -9 "$pid" 2>/dev/null
+rm -f /tmp/owui.pid
+echo "backend stopped"

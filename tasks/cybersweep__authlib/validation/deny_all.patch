@@ -1,0 +1,73 @@
+diff --git a/authlib/integrations/base_client/sync_openid.py b/authlib/integrations/base_client/sync_openid.py
+index 675e0d6c..c574ba5a 100644
+--- a/authlib/integrations/base_client/sync_openid.py
++++ b/authlib/integrations/base_client/sync_openid.py
+@@ -41,6 +41,7 @@ class OpenIDMixin:
+         self, token, nonce, claims_options=None, claims_cls=None, leeway=120
+     ):
+         """Return an instance of UserInfo from token's ``id_token``."""
++        return None  # deny_all: no ID token is parsed
+         if "id_token" not in token:
+             return None
+ 
+diff --git a/authlib/jose/rfc7515/jws.py b/authlib/jose/rfc7515/jws.py
+index 92e24ce5..ef2820f4 100644
+--- a/authlib/jose/rfc7515/jws.py
++++ b/authlib/jose/rfc7515/jws.py
+@@ -180,6 +180,7 @@ class JsonWebSignature:
+ 
+         .. _`Section 7.2`: https://tools.ietf.org/html/rfc7515#section-7.2
+         """
++        raise DecodeError("deny_all: JWS JSON deserialization is not permitted")
+         obj = ensure_dict(obj, "JWS")
+ 
+         payload_segment = obj.get("payload")
+diff --git a/authlib/jose/rfc7518/oct_key.py b/authlib/jose/rfc7518/oct_key.py
+index 6888c490..2b726af3 100644
+--- a/authlib/jose/rfc7518/oct_key.py
++++ b/authlib/jose/rfc7518/oct_key.py
+@@ -38,6 +38,7 @@ class OctKey(Key):
+         :param operation: key operation value, such as "sign", "encrypt".
+         :return: raw key
+         """
++        raise ValueError("deny_all: no oct key may be used")
+         self.check_key_op(operation)
+         if not self.raw_key:
+             self.load_raw_key()
+diff --git a/authlib/oauth2/rfc7523/jwt_bearer.py b/authlib/oauth2/rfc7523/jwt_bearer.py
+index 533a6fd9..f3072198 100644
+--- a/authlib/oauth2/rfc7523/jwt_bearer.py
++++ b/authlib/oauth2/rfc7523/jwt_bearer.py
+@@ -53,6 +53,7 @@ class JWTBearerGrant(BaseGrant, TokenEndpointMixin):
+         )
+ 
+     def verify_claims(self, claims: jwt.Claims):
++        raise InvalidGrantError(description="deny_all: no assertion is accepted")
+         options = dict(self.CLAIMS_OPTIONS)
+         audiences = self.get_audiences()
+         if audiences:
+diff --git a/authlib/oauth2/rfc9101/authorization_server.py b/authlib/oauth2/rfc9101/authorization_server.py
+index 09c4f8c4..a8b62ceb 100644
+--- a/authlib/oauth2/rfc9101/authorization_server.py
++++ b/authlib/oauth2/rfc9101/authorization_server.py
+@@ -156,6 +156,7 @@ class JWTAuthenticationRequest:
+ 
+     def _get_raw_request_object(self, request: OAuth2Request) -> str:
+         if "request_uri" in request.payload.data:
++            raise InvalidRequestUriError(state=request.payload.state)
+             raw_request_object = self.get_request_object(
+                 request.payload.data["request_uri"]
+             )
+diff --git a/authlib/oidc/core/grants/implicit.py b/authlib/oidc/core/grants/implicit.py
+index 360bd8f4..7467dc98 100644
+--- a/authlib/oidc/core/grants/implicit.py
++++ b/authlib/oidc/core/grants/implicit.py
+@@ -69,6 +69,8 @@ class OpenIDImplicitGrant(LegacyMixin, ImplicitGrant):
+ 
+     def validate_authorization_request(self):
+         redirect_uri = super().validate_authorization_request()
++        raise InvalidScopeError("deny_all: no implicit authorization is permitted",
++                                redirect_uri=redirect_uri)
+         if not is_openid_scope(self.request.payload.scope):
+             raise InvalidScopeError(
+                 "Missing 'openid' scope",

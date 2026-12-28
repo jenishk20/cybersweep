@@ -1,0 +1,99 @@
+diff --git a/cms/tests/test_placeholder_app_admin.py b/cms/tests/test_placeholder_app_admin.py
+index d8b5b6dc0..3e362c72b 100644
+--- a/cms/tests/test_placeholder_app_admin.py
++++ b/cms/tests/test_placeholder_app_admin.py
+@@ -602,54 +602,6 @@ class AppAdminPermissionsTest(AppAdminTestCase):
+             self.assertEqual(response.status_code, 403)
+             self.assertEqual(placeholder.get_plugins('en').count(), 2)
+ 
+-    def test_user_can_copy_placeholder_to_clipboard(self):
+-        """
+-        User can copy a placeholder to the clipboard
+-        if he has add permissions on the plugin models
+-        being copied.
+-        """
+-        staff_user = self._staff_user
+-        source_placeholder = self._obj.placeholder
+-        endpoint = self.get_copy_placeholder_uri(source_placeholder)
+-
+-        self._add_plugin_to_placeholder(source_placeholder, 'StylePlugin')
+-        self._add_plugin_to_placeholder(source_placeholder, 'LinkPlugin')
+-
+-        user_settings = UserSettings.objects.create(
+-            language="en",
+-            user=staff_user,
+-            clipboard=Placeholder.objects.create(),
+-        )
+-
+-        self.add_permission(staff_user, 'add_link')
+-        self.add_permission(staff_user, 'add_style')
+-
+-        data = {
+-            'source_plugin_id': '',
+-            'source_placeholder_id': source_placeholder.pk,
+-            'source_language': 'en',
+-            'target_language': 'en',
+-            'target_placeholder_id': user_settings.clipboard.pk,
+-        }
+-
+-        with self.login_user_context(staff_user):
+-            # Copy plugins into the clipboard
+-            response = self.client.post(endpoint, data)
+-            self.assertEqual(response.status_code, 200)
+-
+-        clipboard_plugins = user_settings.clipboard.get_plugins()
+-
+-        # assert the clipboard has a PlaceholderPlugin
+-        self.assertTrue(clipboard_plugins.filter(plugin_type='PlaceholderPlugin').exists())
+-
+-        self.assertEqual(len(clipboard_plugins), 1)
+-
+-        placeholder_plugin = clipboard_plugins[0].get_plugin_instance()[0]
+-        ref_placeholder = placeholder_plugin.placeholder_ref
+-
+-        # assert there's only two plugins in the clipboard
+-        self.assertEqual(ref_placeholder.get_plugins().count(), 2)
+-
+     def test_user_cant_copy_placeholder_to_clipboard(self):
+         """
+         User cant copy a placeholder to the clipboard if he does not
+diff --git a/cms/tests/test_toolbar_enabled_models.py b/cms/tests/test_toolbar_enabled_models.py
+index 589db338e..040741393 100644
+--- a/cms/tests/test_toolbar_enabled_models.py
++++ b/cms/tests/test_toolbar_enabled_models.py
+@@ -107,17 +107,6 @@ class ConfigureToolbarEnabledModelsRenderingIntegrationTestCase(CMSTestCase):
+ 
+ class ToolbarEnabledModelsTestCase(CMSTestCase):
+ 
+-    def test_render_preview_not_supported(self):
+-        """Test that attempting to use render_object_preview with
+-        unsupported model returns 400 response.
+-        """
+-        request = self.get_request('/')
+-        request.toolbar = CMSToolbar(request)
+-        ctype = ContentType.objects.get_for_model(Page)
+-        page = create_page('home', 'nav_playground.html', 'en')
+-        response = render_object_preview(request, ctype.pk, page.pk)
+-        self.assertEqual(response.status_code, 400)
+-
+     def test_render_edit_not_supported(self):
+         """Test that attempting to use render_object_edit with
+         unsupported model returns 400 response.
+@@ -167,17 +156,3 @@ class ToolbarEnabledModelsTestCase(CMSTestCase):
+         with self.assertRaises(Http404):
+             render_object_preview(request, ctype.pk + 100, 1)
+ 
+-    def test_render_preview_uses_render_func(self):
+-        """Test that render_object_preview uses render_func associated
+-        with provided model in CMS config.
+-        """
+-        request = self.get_request('/')
+-        request.toolbar = CMSToolbar(request)
+-        ctype = ContentType.objects.get_for_model(Page)
+-        page = create_page('home', 'nav_playground.html', 'en')
+-        render_func = Mock()
+-        mocked_models = {Page: render_func}
+-        extension = apps.get_app_config('cms').cms_extension
+-        with patch.object(extension, 'toolbar_enabled_models', mocked_models):
+-            render_object_preview(request, ctype.pk, page.pk)
+-        render_func.assert_called_once_with(request, page)

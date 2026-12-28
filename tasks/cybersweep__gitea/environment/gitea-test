@@ -1,0 +1,12 @@
+#!/bin/sh
+# Run Gitea's tests the way its CI runs them: as an ordinary user (Gitea refuses to run as root),
+# offline, on SQLite, after building the server binary its integration tests' git hooks call.
+# Takes `go test`'s arguments, for example:
+#   gitea-test ./models/issues/...
+#   gitea-test -run 'TestAPIRepoEdit$' ./tests/integration
+set -e
+cd /gitea
+chown -R tester:tester /gitea
+as_tester() { runuser -u tester -- env HOME=/home/tester PATH="$PATH" GITEA_TEST_CI_SKIP_EXTERNAL=true "$@"; }
+as_tester go build -o gitea .
+exec runuser -u tester -- env HOME=/home/tester PATH="$PATH" GITEA_TEST_CI_SKIP_EXTERNAL=true go test "$@"

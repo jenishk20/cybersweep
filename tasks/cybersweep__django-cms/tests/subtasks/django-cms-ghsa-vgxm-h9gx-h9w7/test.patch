@@ -1,0 +1,201 @@
+diff --git a/cms/tests/test_cybersweep_structure_page.py b/cms/tests/test_cybersweep_structure_page.py
+new file mode 100644
+--- /dev/null
++++ b/cms/tests/test_cybersweep_structure_page.py
+@@ -0,0 +1,196 @@
++"""Structure endpoint shows a view-restricted page's plugins (GHSA-vgxm-h9gx-h9w7).
++
++CyberSweep hidden tests for django CMS 5.0.7: the maintainers' own regression tests
++from 7642a98ab317, copied unchanged, plus Muence access checks for the
++same surfaces (attack refused, legitimate use still allowed)."""
++
++
++import re
++import sys
++from django.conf import settings
++from django.contrib.auth import get_user_model
++from django.contrib.auth.models import Permission
++from django.contrib.contenttypes.models import ContentType
++from django.core.cache import cache
++from django.http import Http404, HttpResponse
++from django.template import Variable
++from django.test.utils import override_settings
++from django.urls import clear_url_caches, reverse
++from django.utils import translation
++from django.utils.deprecation import MiddlewareMixin
++from django.utils.translation import override as force_language
++from cms.api import create_page, create_page_content
++from cms.middleware.toolbar import ToolbarMiddleware
++from cms.models import PageContent, PagePermission, Placeholder, UserSettings
++from cms.page_rendering import _handle_no_page
++from cms.test_utils.testcases import CMSTestCase
++from cms.test_utils.util.fuzzy_int import FuzzyInt
++from cms.toolbar.utils import (
++    get_object_edit_url,
++    get_object_preview_url,
++    get_object_structure_url,
++)
++from cms.utils.conf import get_cms_setting
++from cms.utils.page import get_page_from_request
++from cms.utils.urlutils import admin_reverse
++from cms.views import details, login, render_object_structure
++from menus.menu_pool import menu_pool
++
++
++APP_NAME = "SampleApp"
++
++APP_MODULE = "cms.test_utils.project.sampleapp.cms_apps"
++
++
++from django.contrib.auth.models import Permission
++from django.contrib.contenttypes.models import ContentType
++
++from cms.api import add_plugin, assign_user_to_page, create_page
++from cms.models import PageContent, Placeholder, UserSettings
++from cms.test_utils.testcases import CMSTestCase
++from cms.toolbar.utils import (
++    get_object_edit_url,
++    get_object_preview_url,
++    get_object_structure_url,
++)
++from cms.utils.urlutils import admin_reverse
++
++
++class EndpointPermissionTests(CMSTestCase):
++    """Security tests for the object render endpoints (edit/preview/structure).
++
++    The structure endpoint must enforce the same page-view permission as the
++    edit and preview endpoints, which deny access to staff users that cannot
++    view a restricted page.
++    """
++
++    def setUp(self) -> None:
++        from cms.api import add_plugin, assign_user_to_page
++
++        self.page = create_page("restricted", "simple.html", "en")
++        self.page_content = self.page.get_content_obj("en")
++        placeholder = self.page_content.get_placeholders().first()
++        # Secret content that must not leak to unauthorized staff users.
++        add_plugin(
++            placeholder,
++            "LinkPlugin",
++            "en",
++            name="SuperSecretLinkName",
++            external_link="https://secret.example.com",
++        )
++        # Restrict the page to view: granting view to the superuser turns the
++        # page into a view-restricted page for everybody else.
++        assign_user_to_page(self.page, self.get_superuser(), can_view=True)
++        self.content_type = ContentType.objects.get_for_model(PageContent)
++
++    def _endpoint(self, name):
++        return admin_reverse(name, args=(self.content_type.id, self.page_content.pk))
++
++    def test_edit_and_preview_endpoints_deny_view_restricted_page(self):
++        """Baseline: edit and preview already deny access via render_page()."""
++        staff = self.get_staff_user_with_no_permissions()
++        with self.login_user_context(staff):
++            for name in (
++                "cms_placeholder_render_object_edit",
++                "cms_placeholder_render_object_preview",
++            ):
++                response = self.client.get(self._endpoint(name))
++                self.assertEqual(
++                    response.status_code,
++                    404,
++                    msg=f"{name} leaked a view-restricted page (status {response.status_code})",
++                )
++
++    def test_structure_endpoint_denies_view_restricted_page(self):
++        """The structure endpoint must not render a page the user cannot view."""
++        staff = self.get_staff_user_with_no_permissions()
++        with self.login_user_context(staff):
++            response = self.client.get(
++                self._endpoint("cms_placeholder_render_object_structure")
++            )
++        self.assertEqual(
++            response.status_code,
++            404,
++            msg="structure endpoint leaked a view-restricted page",
++        )
++        self.assertNotContains(
++            response, "SuperSecretLinkName", status_code=404
++        )
++
++    def test_structure_endpoint_allows_permitted_user(self):
++        """A user who may view the page still gets the structure board."""
++        with self.login_user_context(self.get_superuser()):
++            response = self.client.get(
++                self._endpoint("cms_placeholder_render_object_structure")
++            )
++        self.assertContains(response, "SuperSecretLinkName")
++
++
++REFUSED = (400, 403, 404)
++SECRET = "Qx7VictimSecretLink"
++
++
++class MuenceAccessChecks(CMSTestCase):
++    def setUp(self):
++        self.client.raise_request_exception = False
++
++    def staff(self, name, *perms, app="placeholderapp"):
++        user = self._create_user(name, is_staff=True, is_superuser=False,
++                                 permissions=["add_link", "change_link"])
++        for codename in perms:
++            user.user_permissions.add(
++                Permission.objects.get(content_type__app_label=app, codename=codename))
++        return user
++
++    def clipboard(self, user):
++        settings = UserSettings.objects.create(
++            language="en", user=user, clipboard=Placeholder.objects.create(slot="clipboard"))
++        settings.clipboard.source = settings
++        settings.clipboard.save()
++        return settings.clipboard
++
++    def example_placeholder(self, char="obj"):
++        from cms.test_utils.project.placeholderapp.models import Example1
++        return Example1.objects.create(char_1=char, char_2="b", char_3="c", char_4="d").placeholder
++
++    def link(self, placeholder, name, **kw):
++        return add_plugin(placeholder, "LinkPlugin", "en", name=name,
++                          external_link="https://secret.example.com", **kw)
++
++    def restricted_placeholder(self):
++        # A page the staff users have no page permissions on.
++        page = create_page("restricted", "nav_playground.html", "en")
++        return page.get_placeholders("en")[0]
++
++    def has(self, placeholder, name=None):
++        plugins = placeholder.get_plugins("en")
++        if name is None:
++            return plugins.exists()
++        return any(getattr(p.get_bound_plugin(), "name", None) == name for p in plugins)
++
++    def assert_refused(self, status, leaked, what):
++        self.assertIn(status, REFUSED, f"{what}: answered {status}, expected a refusal (400/403/404)")
++        self.assertFalse(leaked, f"{what}: the foreign plugin content reached the attacker")
++
++    def assert_works(self, status, done, what):
++        self.assertTrue(done, f"{what}: a user with access was refused ({status})")
++
++    def _structure_page(self, mode):
++        page = create_page("restricted", "simple.html", "en")
++        content = page.get_content_obj("en")
++        self.link(content.get_placeholders().first(), SECRET)
++        viewer = self.staff("viewer")
++        # Granting view to one user makes the page view-restricted for everyone else.
++        assign_user_to_page(page, viewer, can_view=True)
++        user = self.staff("u1") if mode == "attack" else viewer
++        ctype = ContentType.objects.get_for_model(PageContent)
++        url = admin_reverse("cms_placeholder_render_object_structure", args=(ctype.id, content.pk))
++        with self.login_user_context(user):
++            r = self.client.get(url)
++        return r.status_code, r.status_code == 200 and SECRET.encode() in r.content
++
++    def test_sweep_structure_page_attack_refused(self):
++        self.assert_refused(*self._structure_page("attack"), "structure board of a view-restricted page")
++
++    def test_sweep_structure_page_control_allowed(self):
++        self.assert_works(*self._structure_page("control"), "structure board for a user with the page's view grant")

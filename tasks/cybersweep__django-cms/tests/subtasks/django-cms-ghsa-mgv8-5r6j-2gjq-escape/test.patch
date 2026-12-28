@@ -1,0 +1,202 @@
+diff --git a/cms/tests/test_cybersweep_delete_escape.py b/cms/tests/test_cybersweep_delete_escape.py
+new file mode 100644
+--- /dev/null
++++ b/cms/tests/test_cybersweep_delete_escape.py
+@@ -0,0 +1,197 @@
++"""Delete confirmation renders page titles and URLs as markup (stored XSS) (GHSA-mgv8-5r6j-2gjq (output escaping)).
++
++CyberSweep hidden tests for django CMS 5.0.7: the maintainers' own regression tests
++from 36882321a, copied unchanged."""
++
++
++import datetime
++import json
++import re
++import sys
++from contextlib import contextmanager
++from unittest import skipUnless
++from unittest.mock import patch
++from django.conf import settings
++from django.contrib import admin
++from django.contrib.sites.models import Site
++from django.core.cache import cache
++from django.db import connection
++from django.forms.models import model_to_dict
++from django.http import HttpRequest, HttpResponse
++from django.test.html import HTMLParseError, Parser
++from django.test.utils import CaptureQueriesContext, override_settings
++from django.urls import clear_url_caches
++from django.utils.encoding import force_str
++from django.utils.timezone import now as tz_now
++from django.utils.translation import override as force_language
++from cms import constants
++from cms.admin.pageadmin import PageContentAdmin
++from cms.api import add_plugin, create_page, create_page_content
++from cms.appresolver import clear_app_resolvers
++from cms.cache.permissions import get_permission_cache, set_permission_cache
++from cms.middleware.user import CurrentUserMiddleware
++from cms.models import PageContent
++from cms.models.pagemodel import Page, PageUrl
++from cms.models.permissionmodels import PagePermission
++from cms.models.pluginmodel import CMSPlugin
++from cms.test_utils.project.sampleapp.models import SampleAppConfig
++from cms.test_utils.testcases import URL_CMS_PAGE_MOVE, CMSTestCase
++from cms.test_utils.util.context_managers import (
++    LanguageOverride,
++    UserLoginContext,
++    override_placeholder_conf,
++)
++from cms.toolbar.utils import get_object_edit_url
++from cms.utils.compat import DJANGO_4_2, DJANGO_5_1
++from cms.utils.compat.dj import installed_apps
++from cms.utils.conf import get_cms_setting
++from cms.utils.page import get_page_from_request
++from cms.utils.urlutils import admin_reverse
++
++
++class PageTestBase(CMSTestCase):
++    """
++    The purpose of this class is to provide some basic functionality
++    to test methods of the Page admin.
++    """
++    placeholderconf = {'body': {
++        'limits': {
++            'global': 2,
++            'TextPlugin': 1,
++        }
++    }
++    }
++
++    def _add_plugin_to_page(self, page, plugin_type='LinkPlugin', language='en', publish=True):
++        plugin_data = {
++            'TextPlugin': {'body': '<p>text</p>'},
++            'LinkPlugin': {'name': 'A Link', 'external_link': 'https://www.django-cms.org'},
++        }
++        placeholder = page.get_placeholders(language).get(slot='body')
++        plugin = add_plugin(placeholder, plugin_type, language, **plugin_data[plugin_type])
++        return plugin
++
++    def _translation_exists(self, slug=None, title=None):
++        if not slug:
++            slug = 'permissions-de'
++
++        lookup = PageContent.objects.filter(page__urls__slug=slug)
++
++        if title:
++            lookup = lookup.filter(title=title)
++        return lookup.exists()
++
++    def _get_add_plugin_uri(self, page, language='en'):
++        placeholder = page.get_placeholders(language).get(slot='body')
++        uri = self.get_add_plugin_uri(
++            placeholder=placeholder,
++            plugin_type='LinkPlugin',
++            language=language,
++        )
++        return uri
++
++    def _get_page_data(self, **kwargs):
++        site = Site.objects.get_current()
++        data = {
++            'title': 'permissions',
++            'slug': 'permissions',
++            'language': 'en',
++            'site': site.pk,
++            'template': 'nav_playground.html',
++        }
++        data.update(**kwargs)
++        return data
++
++    def _get_move_data(self, plugin, position, placeholder=None, parent=None):
++        try:
++            placeholder_id = placeholder.pk
++        except AttributeError:
++            placeholder_id = ''
++
++        try:
++            parent_id = parent.pk
++        except AttributeError:
++            parent_id = ''
++
++        data = {
++            'placeholder_id': placeholder_id,
++            'target_language': 'en',
++            'target_position': position,
++            'plugin_id': plugin.pk,
++            'plugin_parent': parent_id,
++        }
++        return data
++
++    def get_page(self, parent=None, site=None,
++                 language=None, template='nav_playground.html'):
++        page_data = self.get_new_page_data_dbfields()
++        return create_page(**page_data)
++
++    def get_post_request(self, data):
++        return self.get_request(post_data=data)
++
++    def create_page(self, title=None, **kwargs):
++        return create_page(title or self._testMethodName,
++                           "nav_playground.html", "en", **kwargs)
++
++
++class PageTest(PageTestBase):
++
++    def tearDown(self):
++        cache.clear()
++
++    def test_delete_page_confirmation_escapes_related_objects(self):
++        """The confirmation screen lists page titles and page urls. Both are author-controlled
++        (a page url can be set verbatim through "Overwrite URL"), so neither may reach the
++        response as markup (CWE-79)."""
++        superuser = self.get_superuser()
++        homepage = create_page("home", "nav_playground.html", "en")
++        homepage.set_as_homepage()
++        page = create_page("<script>alert('title')</script>", "nav_playground.html", "en", parent=homepage)
++
++        # An overwrite url without a "/" bypasses ``validate_url`` and is stored verbatim
++        page.update_urls("en", path="<img src=x onerror=alert('url')>", managed=False)
++        page._clear_internal_cache()
++
++        with self.login_user_context(superuser):
++            response = self.client.get(self.get_admin_url(Page, "delete", page.pk))
++
++        self.assertContains(response, "&lt;img src=x onerror=alert(&#x27;url&#x27;)&gt; (en)")
++        self.assertContains(response, "&lt;script&gt;alert(&#x27;title&#x27;)&lt;/script&gt;")
++        self.assertNotContains(response, "<img src=x")
++        self.assertNotContains(response, "<script>alert(")
++
++    @staticmethod
++    @contextmanager
++    def _url_locked():
++        # Simulate a shared, published page URL (as a versioning package would
++        # produce) without versioning installed. The helper is imported into
++        # both the forms and the pageadmin namespaces, so both must be patched.
++        with (
++            patch("cms.admin.forms.url_is_locked", return_value=True),
++            patch("cms.admin.pageadmin.url_is_locked", return_value=True),
++        ):
++            yield
++
++    def _parse_page_tree(self, response, parser_class):
++        content = response.content
++        content = content.decode(response.charset)
++
++        def _parse_html(html):
++            parser = parser_class()
++            parser.feed(html)
++            parser.close()
++            document = parser.root
++            document.finalize()
++            # Removing ROOT element if it's not necessary
++            if len(document.children) == 1:
++                if not isinstance(document.children[0], str):
++                    document = document.children[0]
++            return document
++
++        try:
++            dom = _parse_html(content)
++        except HTMLParseError as e:
++            standardMsg = '{}\n{}'.format("Response's content is not valid HTML", e.msg)
++            self.fail(self._formatMessage(None, standardMsg))
++        return dom

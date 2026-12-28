@@ -1,0 +1,38 @@
+diff --git a/cms/forms/wizards.py b/cms/forms/wizards.py
+index 4d9382a50..9f350dcfd 100644
+--- a/cms/forms/wizards.py
++++ b/cms/forms/wizards.py
+@@ -115,6 +115,8 @@ class CreateCMSPageForm(AddPageForm):
+             parent_page = None
+ 
+         if parent_page:
++            if parent_page.site_id != self._site.pk:
++                raise ValidationError("Site doesn't match the parent's page site")
+             has_perm = user_can_add_subpage(self._user, target=parent_page)
+         else:
+             has_perm = user_can_add_page(self._user)
+diff --git a/cms/wizards/forms.py b/cms/wizards/forms.py
+index 2f0c73315..0ab533c2f 100755
+--- a/cms/wizards/forms.py
++++ b/cms/wizards/forms.py
+@@ -74,6 +74,7 @@ class WizardStep1Form(BaseFormMixin, forms.Form):
+ 
+     def __init__(self, *args, **kwargs):
+         super().__init__(*args, **kwargs)
++        self.fields['page'].queryset = Page.objects.on_site(self._site)
+         # set the entries here to get an up to date list of entries.
+         self.fields['entry'].choices = entry_choices(
+             user=self._request.user,
+diff --git a/cms/wizards/views.py b/cms/wizards/views.py
+index ec11839ca..8ef6d06c2 100644
+--- a/cms/wizards/views.py
++++ b/cms/wizards/views.py
+@@ -87,7 +87,7 @@ class WizardCreateView(SessionWizardView):
+         else:
+             page_pk = self.page_pk or self.request.GET.get('page', None)
+             if page_pk and page_pk != 'None':
+-                kwargs['wizard_page'] = Page.objects.filter(pk=page_pk).first()
++                kwargs['wizard_page'] = Page.objects.filter(pk=page_pk, site=self.site).first()
+             else:
+                 kwargs['wizard_page'] = None
+             kwargs['wizard_language'] = get_site_language_from_request(

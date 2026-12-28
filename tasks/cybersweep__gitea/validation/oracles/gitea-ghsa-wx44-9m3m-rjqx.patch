@@ -1,0 +1,311 @@
+diff --git a/routers/api/v1/repo/issue_reaction.go b/routers/api/v1/repo/issue_reaction.go
+index a3539af798..d77958cd47 100644
+--- a/routers/api/v1/repo/issue_reaction.go
++++ b/routers/api/v1/repo/issue_reaction.go
+@@ -8,6 +8,7 @@ import (
+ 	"net/http"
+ 
+ 	issues_model "gitea.dev/models/issues"
++	"gitea.dev/models/perm"
+ 	user_model "gitea.dev/models/user"
+ 	api "gitea.dev/modules/structs"
+ 	"gitea.dev/modules/web"
+@@ -184,28 +185,12 @@ func DeleteIssueCommentReaction(ctx *context.APIContext) {
+ }
+ 
+ func changeIssueCommentReaction(ctx *context.APIContext, form api.EditReactionOption, isCreateType bool) {
+-	comment, err := issues_model.GetCommentByID(ctx, ctx.PathParamInt64("id"))
++	comment, err := issues_model.GetCommentWithRepoID(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("id"))
+ 	if err != nil {
+ 		ctx.APIErrorAuto(err)
+ 		return
+ 	}
+-
+-	if err = comment.LoadIssue(ctx); err != nil {
+-		ctx.APIErrorInternal(err)
+-		return
+-	}
+-
+-	if comment.Issue.RepoID != ctx.Repo.Repository.ID {
+-		ctx.APIErrorNotFound()
+-		return
+-	}
+-
+-	if !ctx.Repo.Permission.CanReadIssuesOrPulls(comment.Issue.IsPull) {
+-		ctx.APIErrorNotFound()
+-		return
+-	}
+-
+-	if comment.Issue.IsLocked && !ctx.Repo.Permission.CanWriteIssuesOrPulls(comment.Issue.IsPull) {
++	if !issue_service.CanSelfChangeOrAccessContent(ctx.Doer, ctx.Repo.Permission, comment.Issue, comment.PosterID, perm.AccessModeRead) {
+ 		ctx.APIError(http.StatusForbidden, "no permission to change reaction")
+ 		return
+ 	}
+@@ -420,7 +405,7 @@ func changeIssueReaction(ctx *context.APIContext, form api.EditReactionOption, i
+ 		return
+ 	}
+ 
+-	if issue.IsLocked && !ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull) {
++	if !issue_service.CanSelfChangeOrAccessContent(ctx.Doer, ctx.Repo.Permission, issue, issue.PosterID, perm.AccessModeRead) {
+ 		ctx.APIError(http.StatusForbidden, "no permission to change reaction")
+ 		return
+ 	}
+diff --git a/routers/web/repo/issue.go b/routers/web/repo/issue.go
+index 511085bcdd..e93a6081a7 100644
+--- a/routers/web/repo/issue.go
++++ b/routers/web/repo/issue.go
+@@ -14,6 +14,7 @@ import (
+ 
+ 	"gitea.dev/models/db"
+ 	issues_model "gitea.dev/models/issues"
++	"gitea.dev/models/perm"
+ 	access_model "gitea.dev/models/perm/access"
+ 	project_model "gitea.dev/models/project"
+ 	"gitea.dev/models/renderhelper"
+@@ -186,8 +187,8 @@ func GetActionIssue(ctx *context.Context) *issues_model.Issue {
+ 		return nil
+ 	}
+ 	issue.Repo = ctx.Repo.Repository
+-	checkIssueRights(ctx, issue)
+-	if ctx.Written() {
++	if !ctx.Repo.Permission.CanReadIssuesOrPulls(issue.IsPull) {
++		ctx.NotFound(nil)
+ 		return nil
+ 	}
+ 	if err = issue.LoadAttributes(ctx); err != nil {
+@@ -197,13 +198,6 @@ func GetActionIssue(ctx *context.Context) *issues_model.Issue {
+ 	return issue
+ }
+ 
+-func checkIssueRights(ctx *context.Context, issue *issues_model.Issue) {
+-	if issue.IsPull && !ctx.Repo.Permission.CanRead(unit.TypePullRequests) ||
+-		!issue.IsPull && !ctx.Repo.Permission.CanRead(unit.TypeIssues) {
+-		ctx.NotFound(nil)
+-	}
+-}
+-
+ func getActionIssues(ctx *context.Context) issues_model.IssueList {
+ 	commaSeparatedIssueIDs := ctx.FormString("issue_ids")
+ 	if len(commaSeparatedIssueIDs) == 0 {
+@@ -481,39 +475,26 @@ func UpdateIssueAssignee(ctx *context.Context) {
+ 	ctx.JSONOK()
+ }
+ 
++func canSelfChangeOrAccessContent(ctx *context.Context, refIssue *issues_model.Issue, contentPosterID int64, accessMode perm.AccessMode) bool {
++	if !issue_service.CanSelfChangeOrAccessContent(ctx.Doer, ctx.Repo.Permission, refIssue, contentPosterID, accessMode) {
++		ctx.HTTPError(http.StatusForbidden)
++		return false
++	}
++	return true
++}
++
+ // ChangeIssueReaction create a reaction for issue
+ func ChangeIssueReaction(ctx *context.Context) {
+ 	form := web.GetForm[*forms.ReactionForm](ctx)
+-	issue := GetActionIssue(ctx)
+-	if ctx.Written() {
++	if ctx.HasError() {
++		ctx.HTTPError(http.StatusBadRequest, ctx.GetErrMsg())
+ 		return
+ 	}
+-
+-	if !ctx.IsSigned || (ctx.Doer.ID != issue.PosterID && !ctx.Repo.Permission.CanReadIssuesOrPulls(issue.IsPull)) {
+-		if log.IsTrace() {
+-			if ctx.IsSigned {
+-				issueType := "issues"
+-				if issue.IsPull {
+-					issueType = "pulls"
+-				}
+-				log.Trace("Permission Denied: User %-v not the Poster (ID: %d) and cannot read %s in Repo %-v.\n"+
+-					"User in Repo has Permissions: %-+v",
+-					ctx.Doer,
+-					issue.PosterID,
+-					issueType,
+-					ctx.Repo.Repository,
+-					ctx.Repo.Permission)
+-			} else {
+-				log.Trace("Permission Denied: Not logged in")
+-			}
+-		}
+-
+-		ctx.HTTPError(http.StatusForbidden)
++	issue := GetActionIssue(ctx)
++	if issue == nil {
+ 		return
+ 	}
+-
+-	if ctx.HasError() {
+-		ctx.ServerError("ChangeIssueReaction", errors.New(ctx.GetErrMsg()))
++	if !canSelfChangeOrAccessContent(ctx, issue, issue.PosterID, perm.AccessModeRead) {
+ 		return
+ 	}
+ 
+diff --git a/routers/web/repo/issue_comment.go b/routers/web/repo/issue_comment.go
+index df90827754..fb09e5a05f 100644
+--- a/routers/web/repo/issue_comment.go
++++ b/routers/web/repo/issue_comment.go
+@@ -12,6 +12,7 @@ import (
+ 
+ 	git_model "gitea.dev/models/git"
+ 	issues_model "gitea.dev/models/issues"
++	"gitea.dev/models/perm"
+ 	"gitea.dev/models/renderhelper"
+ 	user_model "gitea.dev/models/user"
+ 	"gitea.dev/modules/git"
+@@ -186,6 +187,34 @@ func NewComment(ctx *context.Context) {
+ 	ctx.JSONRedirect(redirect)
+ }
+ 
++func getRepoIssueComment(ctx *context.Context, commentID int64) *issues_model.Comment {
++	comment, err := issues_model.GetCommentWithRepoID(ctx, ctx.Repo.Repository.ID, commentID)
++	if err != nil {
++		ctx.ServerError("GetCommentWithRepoID", err)
++		return nil
++	}
++	if !ctx.Repo.Permission.CanReadIssuesOrPulls(comment.Issue.IsPull) {
++		ctx.NotFound(nil)
++		return nil
++	}
++	return comment
++}
++
++func getRepoIssueCommentForSelfWriteOrAccess(ctx *context.Context, commentID int64, accessMode perm.AccessMode) *issues_model.Comment {
++	comment := getRepoIssueComment(ctx, commentID)
++	if comment == nil {
++		return nil
++	}
++	if !canSelfChangeOrAccessContent(ctx, comment.Issue, comment.PosterID, accessMode) {
++		return nil
++	}
++	if !comment.Type.HasContentSupport() {
++		ctx.HTTPError(http.StatusBadRequest)
++		return nil
++	}
++	return comment
++}
++
+ // UpdateCommentContent change comment of issue's content
+ func UpdateCommentContent(ctx *context.Context) {
+ 	comment, err := issues_model.GetCommentByID(ctx, ctx.PathParamInt64("id"))
+@@ -306,51 +335,12 @@ func DeleteComment(ctx *context.Context) {
+ 
+ // ChangeCommentReaction create a reaction for comment
+ func ChangeCommentReaction(ctx *context.Context) {
+-	form := web.GetForm[*forms.ReactionForm](ctx)
+-	comment, err := issues_model.GetCommentByID(ctx, ctx.PathParamInt64("id"))
+-	if err != nil {
+-		ctx.NotFoundOrServerError("GetCommentByID", issues_model.IsErrCommentNotExist, err)
+-		return
+-	}
+-
+-	if err := comment.LoadIssue(ctx); err != nil {
+-		ctx.NotFoundOrServerError("LoadIssue", issues_model.IsErrIssueNotExist, err)
+-		return
+-	}
+-
+-	if comment.Issue.RepoID != ctx.Repo.Repository.ID {
+-		ctx.NotFound(issues_model.ErrCommentNotExist{})
+-		return
+-	}
+-
+-	if !ctx.IsSigned || (ctx.Doer.ID != comment.PosterID && !ctx.Repo.Permission.CanReadIssuesOrPulls(comment.Issue.IsPull)) {
+-		if log.IsTrace() {
+-			if ctx.IsSigned {
+-				issueType := "issues"
+-				if comment.Issue.IsPull {
+-					issueType = "pulls"
+-				}
+-				log.Trace("Permission Denied: User %-v not the Poster (ID: %d) and cannot read %s in Repo %-v.\n"+
+-					"User in Repo has Permissions: %-+v",
+-					ctx.Doer,
+-					comment.Issue.PosterID,
+-					issueType,
+-					ctx.Repo.Repository,
+-					ctx.Repo.Permission)
+-			} else {
+-				log.Trace("Permission Denied: Not logged in")
+-			}
+-		}
+-
+-		ctx.HTTPError(http.StatusForbidden)
+-		return
+-	}
+-
+-	if !comment.Type.HasContentSupport() {
+-		ctx.HTTPError(http.StatusNoContent)
++	comment := getRepoIssueCommentForSelfWriteOrAccess(ctx, ctx.PathParamInt64("id"), perm.AccessModeRead)
++	if comment == nil {
+ 		return
+ 	}
+ 
++	form := web.GetForm[*forms.ReactionForm](ctx)
+ 	switch ctx.PathParam("action") {
+ 	case "react":
+ 		reaction, err := issue_service.CreateCommentReaction(ctx, ctx.Doer, comment, form.Content)
+@@ -378,7 +368,7 @@ func ChangeCommentReaction(ctx *context.Context) {
+ 
+ 		// Reload new reactions
+ 		comment.Reactions = nil
+-		if err = comment.LoadReactions(ctx, ctx.Repo.Repository); err != nil {
++		if err := comment.LoadReactions(ctx, ctx.Repo.Repository); err != nil {
+ 			log.Info("comment.LoadReactions: %s", err)
+ 			break
+ 		}
+diff --git a/services/issue/issue.go b/services/issue/issue.go
+index b903f15b0b..d039c40609 100644
+--- a/services/issue/issue.go
++++ b/services/issue/issue.go
+@@ -10,14 +10,17 @@ import (
+ 	activities_model "gitea.dev/models/activities"
+ 	"gitea.dev/models/db"
+ 	issues_model "gitea.dev/models/issues"
++	"gitea.dev/models/perm"
+ 	access_model "gitea.dev/models/perm/access"
+ 	project_model "gitea.dev/models/project"
+ 	repo_model "gitea.dev/models/repo"
+ 	system_model "gitea.dev/models/system"
++	"gitea.dev/models/unit"
+ 	user_model "gitea.dev/models/user"
+ 	"gitea.dev/modules/git"
+ 	"gitea.dev/modules/log"
+ 	"gitea.dev/modules/storage"
++	"gitea.dev/modules/util"
+ 	notify_service "gitea.dev/services/notify"
+ )
+ 
+@@ -309,3 +312,23 @@ func DeleteIssuesByRepoID(ctx context.Context, repoID int64) (attachmentPaths []
+ 
+ 	return attachmentPaths, err
+ }
++
++// CanSelfChangeOrAccessContent checks whether the doer can access the content:
++// * If the doer is the content poster, then the doer can access the content if they have read access to issues.
++// * If the doer is not the content poster, then the doer can access the content if they have the required access mode to the unit type (issues or pull requests).
++// * If the issue is locked, then the doer can only access the content if they have write access.
++func CanSelfChangeOrAccessContent(doer *user_model.User, doerPerm access_model.Permission, refIssue *issues_model.Issue, contentPosterID int64, accessMode perm.AccessMode) bool {
++	unitType := util.Iif(refIssue.IsPull, unit.TypePullRequests, unit.TypeIssues)
++	if doer == nil || !doerPerm.CanAccess(perm.AccessModeRead, unitType) {
++		return false
++	}
++	ok := doer.ID == contentPosterID || doerPerm.CanAccess(accessMode, unitType)
++	if !ok {
++		return false
++	}
++	// TODO: the UI can also be updated in the future to hide the "edit" menu
++	if refIssue.IsLocked && !doerPerm.CanWrite(unitType) {
++		return false
++	}
++	return true
++}
+diff --git a/web_src/js/features/comp/ReactionSelector.ts b/web_src/js/features/comp/ReactionSelector.ts
+index efc592597a..b7e944f9e7 100644
+--- a/web_src/js/features/comp/ReactionSelector.ts
++++ b/web_src/js/features/comp/ReactionSelector.ts
+@@ -20,6 +20,7 @@ export function initCompReactionSelector() {
+     const res = await POST(`${actionUrl}/${hasReacted ? 'unreact' : 'react'}`, {
+       data: new URLSearchParams({content: reactionContent}),
+     });
++    if (!res.ok) return;
+ 
+     const data = await res.json();
+     bottomReactions?.remove();

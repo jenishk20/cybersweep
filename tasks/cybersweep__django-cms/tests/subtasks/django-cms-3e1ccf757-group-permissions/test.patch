@@ -1,0 +1,92 @@
+diff --git a/cms/tests/test_cybersweep_group_permissions.py b/cms/tests/test_cybersweep_group_permissions.py
+new file mode 100644
+--- /dev/null
++++ b/cms/tests/test_cybersweep_group_permissions.py
+@@ -0,0 +1,87 @@
++"""Page user group form grants permissions the editor does not hold (no advisory (hardening in 3e1ccf757)).
++
++CyberSweep hidden tests for django CMS 5.0.7: the maintainers' own regression tests
++from 3e1ccf757, copied unchanged."""
++
++
++from html import unescape
++from django.contrib.auth import get_user_model
++from django.contrib.sites.models import Site
++from django.core.cache import cache
++from django.core.exceptions import ValidationError
++from django.test import override_settings
++from django.utils.translation import override as force_language
++from cms.admin import forms
++from cms.admin.forms import (
++    AddPageForm,
++    DuplicatePageForm,
++    GlobalPagePermissionAdminForm,
++    MovePageForm,
++    PagePermissionInlineAdminForm,
++    PageUserGroupForm,
++    ViewRestrictionInlineAdminForm,
++    get_permission_accessor,
++)
++from cms.api import assign_user_to_page, create_page, create_page_content
++from cms.forms.fields import PageSelectFormField
++from cms.forms.utils import (
++    get_page_choices,
++    get_site_choices,
++    update_site_and_page_choices,
++)
++from cms.forms.widgets import ApplicationConfigSelect
++from cms.models import ACCESS_PAGE, ACCESS_PAGE_AND_CHILDREN, Page, PageContent
++from cms.test_utils.testcases import (
++    URL_CMS_PAGE_ADVANCED_CHANGE,
++    URL_CMS_PAGE_PERMISSIONS,
++    CMSTestCase,
++)
++from cms.utils import get_current_site
++
++
++class PermissionFormTestCase(CMSTestCase):
++
++    def test_page_user_group_form_drops_unauthorized_permissions(self):
++        """A delegated manager must not be able to grant a group permissions
++        they do not hold themselves, even by POSTing the hidden ``can_*``
++        fields that ``get_fieldsets`` never rendered for them (CWE-269).
++        """
++        # Manager holds change_page but NOT any pagepermission/pageuser perms.
++        manager = self._create_user("manager", is_staff=True, permissions=["change_page"])
++        self.assertTrue(manager.has_perm("cms.change_page"))
++        self.assertFalse(manager.has_perm("cms.change_pagepermission"))
++
++        data = {
++            "name": "evil_group",
++            "can_change_page": True,           # held by the manager -> must be kept
++            "can_change_pagepermission": True,  # NOT held -> must be dropped
++            "can_add_pagepermission": True,     # NOT held -> must be dropped
++            "can_change_pageuser": True,        # NOT held -> must be dropped
++        }
++        form = PageUserGroupForm(data=data, files=None)
++        form._current_user = manager
++        self.assertTrue(form.is_valid(), form.errors)
++        group = form.save()
++
++        granted = set(get_permission_accessor(group).values_list("codename", flat=True))
++        self.assertIn("change_page", granted)
++        self.assertNotIn("change_pagepermission", granted)
++        self.assertNotIn("add_pagepermission", granted)
++        self.assertNotIn("change_pageuser", granted)
++
++    def test_page_user_group_form_superuser_can_grant_anything(self):
++        """A superuser holds every permission, so nothing is dropped."""
++        superuser = self.get_superuser()
++        data = {
++            "name": "trusted_group",
++            "can_change_page": True,
++            "can_change_pagepermission": True,
++        }
++        form = PageUserGroupForm(data=data, files=None)
++        form._current_user = superuser
++        self.assertTrue(form.is_valid(), form.errors)
++        group = form.save()
++
++        granted = set(get_permission_accessor(group).values_list("codename", flat=True))
++        self.assertIn("change_page", granted)
++        self.assertIn("change_pagepermission", granted)

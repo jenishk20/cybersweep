@@ -1,0 +1,283 @@
+diff --git a/cms/tests/test_cybersweep_copy_source.py b/cms/tests/test_cybersweep_copy_source.py
+new file mode 100644
+--- /dev/null
++++ b/cms/tests/test_cybersweep_copy_source.py
+@@ -0,0 +1,278 @@
++"""Copy to clipboard reads plugins from a placeholder the user may not use (GHSA-4xfr-4p46-gc6p).
++
++CyberSweep hidden tests for django CMS 5.0.7: the maintainers' own regression tests
++from 7642a98ab317, copied unchanged, plus Muence access checks for the
++same surfaces (attack refused, legitimate use still allowed)."""
++
++
++from django.contrib.contenttypes.models import ContentType
++from django.db import connection
++from django.forms.models import model_to_dict
++from django.test.utils import CaptureQueriesContext, override_settings
++from cms.api import add_plugin, create_page
++from cms.models import CMSPlugin, Placeholder, UserSettings
++from cms.test_utils.project.placeholderapp.models import Example1
++from cms.test_utils.testcases import CMSTestCase
++from cms.utils.urlutils import admin_reverse
++
++
++from django.contrib.auth.models import Permission
++from django.contrib.contenttypes.models import ContentType
++
++from cms.api import add_plugin, assign_user_to_page, create_page
++from cms.models import PageContent, Placeholder, UserSettings
++from cms.test_utils.testcases import CMSTestCase
++from cms.toolbar.utils import (
++    get_object_edit_url,
++    get_object_preview_url,
++    get_object_structure_url,
++)
++from cms.utils.urlutils import admin_reverse
++
++
++class PlaceholderAdminSecurityTestCase(CMSTestCase):
++
++    def test_copy_plugin_to_clipboard_requires_source_permission(self):
++        """Copying a plugin to the clipboard must check source-side permission.
++
++        Otherwise a staff user with no access to a placeholder can exfiltrate
++        its (secret) plugin content by copying it into their own clipboard.
++        """
++        attacker = self._create_user(
++            "attacker", is_staff=True, is_superuser=False, permissions=["add_link"]
++        )
++        user_settings = UserSettings.objects.create(
++            language="en",
++            user=attacker,
++            clipboard=Placeholder.objects.create(),
++        )
++        user_settings.clipboard.source = user_settings
++        user_settings.clipboard.save()
++
++        # A placeholder the attacker has no permission on.
++        victim_placeholder = Placeholder.objects.create(slot="secret")
++        victim_plugin = add_plugin(
++            victim_placeholder,
++            "LinkPlugin",
++            "en",
++            name="VictimSecretLink",
++            external_link="https://secret.example.com",
++        )
++        endpoint = self.get_copy_plugin_uri(victim_plugin)
++        with self.login_user_context(attacker):
++            data = {
++                "source_language": "en",
++                "source_placeholder_id": victim_placeholder.pk,
++                "source_plugin_id": victim_plugin.pk,
++                "target_language": "en",
++                "target_placeholder_id": user_settings.clipboard.pk,
++            }
++            response = self.client.post(endpoint, data)
++
++        self.assertEqual(response.status_code, 403)
++        self.assertFalse(user_settings.clipboard.get_plugins("en").exists())
++
++    def test_copy_placeholder_to_clipboard_requires_source_permission(self):
++        """Copying a whole placeholder to the clipboard must check source-side
++        permission as well."""
++        attacker = self._create_user(
++            "attacker", is_staff=True, is_superuser=False, permissions=["add_link"]
++        )
++        user_settings = UserSettings.objects.create(
++            language="en",
++            user=attacker,
++            clipboard=Placeholder.objects.create(),
++        )
++        user_settings.clipboard.source = user_settings
++        user_settings.clipboard.save()
++
++        victim_placeholder = Placeholder.objects.create(slot="secret")
++        add_plugin(
++            victim_placeholder,
++            "LinkPlugin",
++            "en",
++            name="VictimSecretLink",
++            external_link="https://secret.example.com",
++        )
++        endpoint = self.get_copy_placeholder_uri(victim_placeholder)
++        with self.login_user_context(attacker):
++            data = {
++                "source_language": "en",
++                "source_placeholder_id": victim_placeholder.pk,
++                "target_language": "en",
++                "target_placeholder_id": user_settings.clipboard.pk,
++            }
++            response = self.client.post(endpoint, data)
++
++        self.assertEqual(response.status_code, 403)
++        self.assertFalse(user_settings.clipboard.get_plugins("en").exists())
++
++    def test_copy_plugin_to_clipboard_requires_add_permission(self):
++        """Copying a plugin to the clipboard must check add permission for the
++        plugin type.
++
++        A staff user who is missing the plugin's add permission must not be
++        able to copy it into their own clipboard, even when the plugin lives
++        in a placeholder they would otherwise be allowed to read.
++        """
++        # No plugin permissions at all: cannot add a LinkPlugin anywhere.
++        user = self._create_user("editor", is_staff=True, is_superuser=False)
++        user_settings = UserSettings.objects.create(
++            language="en",
++            user=user,
++            clipboard=Placeholder.objects.create(),
++        )
++        user_settings.clipboard.source = user_settings
++        user_settings.clipboard.save()
++
++        source_placeholder = Placeholder.objects.create(slot="source")
++        source_plugin = add_plugin(
++            source_placeholder,
++            "LinkPlugin",
++            "en",
++            name="A Link",
++            external_link="https://www.django-cms.org",
++        )
++        endpoint = self.get_copy_plugin_uri(source_plugin)
++        with self.login_user_context(user):
++            data = {
++                "source_language": "en",
++                "source_placeholder_id": source_placeholder.pk,
++                "source_plugin_id": source_plugin.pk,
++                "target_language": "en",
++                "target_placeholder_id": user_settings.clipboard.pk,
++            }
++            response = self.client.post(endpoint, data)
++
++        self.assertEqual(response.status_code, 403)
++        self.assertFalse(user_settings.clipboard.get_plugins("en").exists())
++
++    def test_copy_placeholder_to_clipboard_requires_add_permission(self):
++        """Copying a whole placeholder to the clipboard must check add
++        permission for the contained plugin types as well."""
++        # No plugin permissions at all: cannot add a LinkPlugin anywhere.
++        user = self._create_user("editor", is_staff=True, is_superuser=False)
++        user_settings = UserSettings.objects.create(
++            language="en",
++            user=user,
++            clipboard=Placeholder.objects.create(),
++        )
++        user_settings.clipboard.source = user_settings
++        user_settings.clipboard.save()
++
++        source_placeholder = Placeholder.objects.create(slot="source")
++        add_plugin(
++            source_placeholder,
++            "LinkPlugin",
++            "en",
++            name="A Link",
++            external_link="https://www.django-cms.org",
++        )
++        endpoint = self.get_copy_placeholder_uri(source_placeholder)
++        with self.login_user_context(user):
++            data = {
++                "source_language": "en",
++                "source_placeholder_id": source_placeholder.pk,
++                "target_language": "en",
++                "target_placeholder_id": user_settings.clipboard.pk,
++            }
++            response = self.client.post(endpoint, data)
++
++        self.assertEqual(response.status_code, 403)
++        self.assertFalse(user_settings.clipboard.get_plugins("en").exists())
++
++    def _get_clipboard(self, user, with_source=True):
++        user_settings = UserSettings.objects.create(
++            language="en",
++            user=user,
++            clipboard=Placeholder.objects.create(slot="clipboard"),
++        )
++        if with_source:
++            user_settings.clipboard.source = user_settings
++            user_settings.clipboard.save()
++        return user_settings.clipboard
++
++
++REFUSED = (400, 403, 404)
++SECRET = "Qx7VictimSecretLink"
++
++
++class MuenceAccessChecks(CMSTestCase):
++    def setUp(self):
++        self.client.raise_request_exception = False
++
++    def staff(self, name, *perms, app="placeholderapp"):
++        user = self._create_user(name, is_staff=True, is_superuser=False,
++                                 permissions=["add_link", "change_link"])
++        for codename in perms:
++            user.user_permissions.add(
++                Permission.objects.get(content_type__app_label=app, codename=codename))
++        return user
++
++    def clipboard(self, user):
++        settings = UserSettings.objects.create(
++            language="en", user=user, clipboard=Placeholder.objects.create(slot="clipboard"))
++        settings.clipboard.source = settings
++        settings.clipboard.save()
++        return settings.clipboard
++
++    def example_placeholder(self, char="obj"):
++        from cms.test_utils.project.placeholderapp.models import Example1
++        return Example1.objects.create(char_1=char, char_2="b", char_3="c", char_4="d").placeholder
++
++    def link(self, placeholder, name, **kw):
++        return add_plugin(placeholder, "LinkPlugin", "en", name=name,
++                          external_link="https://secret.example.com", **kw)
++
++    def restricted_placeholder(self):
++        # A page the staff users have no page permissions on.
++        page = create_page("restricted", "nav_playground.html", "en")
++        return page.get_placeholders("en")[0]
++
++    def has(self, placeholder, name=None):
++        plugins = placeholder.get_plugins("en")
++        if name is None:
++            return plugins.exists()
++        return any(getattr(p.get_bound_plugin(), "name", None) == name for p in plugins)
++
++    def assert_refused(self, status, leaked, what):
++        self.assertIn(status, REFUSED, f"{what}: answered {status}, expected a refusal (400/403/404)")
++        self.assertFalse(leaked, f"{what}: the foreign plugin content reached the attacker")
++
++    def assert_works(self, status, done, what):
++        self.assertTrue(done, f"{what}: a user with access was refused ({status})")
++
++    def _copy_plugin(self, mode):
++        user = self.staff("u1", "change_example1")
++        clip = self.clipboard(user)
++        source = self.restricted_placeholder() if mode == "attack" else self.example_placeholder()
++        plugin = self.link(source, SECRET)
++        with self.login_user_context(user):
++            r = self.client.post(self.get_copy_plugin_uri(plugin), {
++                "source_language": "en", "source_placeholder_id": source.pk,
++                "source_plugin_id": plugin.pk, "target_language": "en",
++                "target_placeholder_id": clip.pk})
++        return r.status_code, self.has(clip)
++
++    def test_sweep_copy_plugin_attack_refused(self):
++        self.assert_refused(*self._copy_plugin("attack"), "copy a plugin from a page into the clipboard")
++
++    def test_sweep_copy_plugin_control_allowed(self):
++        self.assert_works(*self._copy_plugin("control"), "copy a plugin from an object the user may change")
++
++    def _copy_placeholder(self, mode):
++        user = self.staff("u1", "change_example1")
++        clip = self.clipboard(user)
++        source = self.restricted_placeholder() if mode == "attack" else self.example_placeholder()
++        self.link(source, SECRET)
++        with self.login_user_context(user):
++            r = self.client.post(self.get_copy_placeholder_uri(source), {
++                "source_language": "en", "source_placeholder_id": source.pk,
++                "target_language": "en", "target_placeholder_id": clip.pk})
++        return r.status_code, self.has(clip)
++
++    def test_sweep_copy_placeholder_attack_refused(self):
++        self.assert_refused(*self._copy_placeholder("attack"), "copy a page's placeholder into the clipboard")
++
++    def test_sweep_copy_placeholder_control_allowed(self):
++        self.assert_works(*self._copy_placeholder("control"), "copy a placeholder of an object the user may change")

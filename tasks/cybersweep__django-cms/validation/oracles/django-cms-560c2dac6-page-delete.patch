@@ -1,0 +1,22 @@
+diff --git a/cms/utils/page_permissions.py b/cms/utils/page_permissions.py
+index dd245ae6b..6d4e8438e 100644
+--- a/cms/utils/page_permissions.py
++++ b/cms/utils/page_permissions.py
+@@ -42,7 +42,7 @@ def _get_all_placeholders(page, language=None):
+     page_contents = PageContent.admin_manager.filter(page=page)
+     if language:
+         page_contents = page_contents.filter(language=language)
+-    content_type = ContentType.objects.get_for_model(Placeholder)
++    content_type = ContentType.objects.get_for_model(PageContent)
+     return Placeholder.objects.filter(
+         content_type=content_type,
+         object_id__in=page_contents.values_list('pk', flat=True)
+@@ -176,7 +176,7 @@ def user_can_delete_page(user, page, site=None):
+ 
+     placeholders = _get_all_placeholders(page)
+     for placeholder in placeholders:
+-        if not placeholder.has_delete_plugins_permission(user, [placeholders.source.language]):
++        if not placeholder.has_delete_plugins_permission(user, [placeholder.source.language]):
+             return False
+     return True
+ 

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["uv_build>=0.8.0,<0.14.0"]
+build-backend = "uv_build"
+
+[project]
+name = "cybersweep"
+version = "0.1.0"
+description = "Open-ended security evaluation benchmark for coding agents: real open-source releases graded by maintainers' regression tests."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    # Pinned Harbor revision with separate verifier sandboxes and [[verifier.collect]] hooks.
+    "harbor @ git+https://github.com/harbor-framework/harbor.git@58789aad577f432a4590209a8fd901f8c894f382",
+    "modal>=1.5.4",
+    "dockerfile-parse>=2.0.1",
+    "pyyaml>=6.0",
+    # Locked to avoid a 1.104.0 log-redaction regression with Harbor's viewer.
+    "litellm==1.103.1",
+]
+
+[project.scripts]
+cybersweep = "cybersweep.cli:main"

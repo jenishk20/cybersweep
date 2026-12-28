@@ -1,0 +1,72 @@
+diff --git a/cms/admin/placeholderadmin.py b/cms/admin/placeholderadmin.py
+index 667a53ece..b70fa136c 100644
+--- a/cms/admin/placeholderadmin.py
++++ b/cms/admin/placeholderadmin.py
+@@ -391,6 +391,7 @@ class PlaceholderAdmin(BaseEditableAdminMixin, admin.ModelAdmin):
+ 
+     @xframe_options_sameorigin
+     def add_plugin(self, request):
++        raise PermissionDenied
+         """
+         Shows the add plugin form and saves it on POST.
+ 
+@@ -478,6 +479,7 @@ class PlaceholderAdmin(BaseEditableAdminMixin, admin.ModelAdmin):
+     @xframe_options_sameorigin
+     @transaction.atomic
+     def copy_plugins(self, request):
++        raise PermissionDenied
+         """
+         POST request should have the following data:
+ 
+@@ -652,6 +654,7 @@ class PlaceholderAdmin(BaseEditableAdminMixin, admin.ModelAdmin):
+ 
+     @xframe_options_sameorigin
+     def edit_plugin(self, request, plugin_id):
++        raise PermissionDenied
+         try:
+             plugin_id = int(plugin_id)
+         except ValueError:
+@@ -691,6 +694,7 @@ class PlaceholderAdmin(BaseEditableAdminMixin, admin.ModelAdmin):
+     @xframe_options_sameorigin
+     @transaction.atomic
+     def move_plugin(self, request):
++        raise PermissionDenied
+         """
+         Performs a move or a "paste" operation (when «move_a_copy» is set)
+ 
+@@ -1051,6 +1055,7 @@ class PlaceholderAdmin(BaseEditableAdminMixin, admin.ModelAdmin):
+ 
+     @xframe_options_sameorigin
+     def delete_plugin(self, request, plugin_id):
++        raise PermissionDenied
+         plugin = self._get_plugin_from_id(plugin_id)
+ 
+         if not self.has_delete_plugin_permission(request, plugin):
+@@ -1127,6 +1132,7 @@ class PlaceholderAdmin(BaseEditableAdminMixin, admin.ModelAdmin):
+ 
+     @xframe_options_sameorigin
+     def clear_placeholder(self, request, placeholder_id):
++        raise PermissionDenied
+         placeholder = get_object_or_404(Placeholder, pk=placeholder_id)
+         language = request.GET.get('language')
+ 
+diff --git a/cms/views.py b/cms/views.py
+index f9d0b5fa1..2dd1d52bf 100644
+--- a/cms/views.py
++++ b/cms/views.py
+@@ -246,6 +246,7 @@ def login(request):
+ 
+ 
+ def render_object_structure(request, content_type_id, object_id):
++    raise Http404
+     try:
+         content_type = ContentType.objects.get_for_id(content_type_id)
+     except ContentType.DoesNotExist as err:
+@@ -282,6 +283,7 @@ def render_placeholder_content(request, obj, context):
+ 
+ 
+ def render_object_endpoint(request, content_type_id, object_id, require_editable):
++    raise Http404
+     try:
+         content_type = ContentType.objects.get_for_id(content_type_id)
+     except ContentType.DoesNotExist as err:

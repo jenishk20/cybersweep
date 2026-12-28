@@ -1,0 +1,48 @@
+diff --git a/git/cmd.py b/git/cmd.py
+index 193dfd4f..94424e48 100644
+--- a/git/cmd.py
++++ b/git/cmd.py
+@@ -954,6 +954,7 @@ class Git(metaclass=_GitMeta):
+         - https://git-scm.com/docs/gitremote-helpers
+         - https://git-scm.com/docs/git-remote-ext
+         """
++        raise UnsafeProtocolError("deny_all: every URL is treated as unsafe")
+         match = cls.re_unsafe_protocol.match(url)
+         if match:
+             protocol = match.group(1)
+diff --git a/git/objects/submodule/base.py b/git/objects/submodule/base.py
+index 563b20a1..9176ff78 100644
+--- a/git/objects/submodule/base.py
++++ b/git/objects/submodule/base.py
+@@ -1045,6 +1045,7 @@ class Submodule(IndexObject, TraversableIterableObj):
+             Currently the method is not atomic, and it could leave the repository in an
+             inconsistent state if a sub-step fails for some reason.
+         """
++        raise ValueError("deny_all: no submodule move is permitted")
+         if module + configuration < 1:
+             raise ValueError("You must specify to move at least the module or the configuration of the submodule")
+         # END handle input
+diff --git a/git/objects/util.py b/git/objects/util.py
+index a68d701f..ba76ca58 100644
+--- a/git/objects/util.py
++++ b/git/objects/util.py
+@@ -331,6 +331,7 @@ def parse_actor_and_date(line: str) -> Tuple[Actor, int, int]:
+     :return:
+         [Actor, int_seconds_since_epoch, int_timezone_offset]
+     """
++    raise ValueError("deny_all: no identity line is parsed")
+     actor, epoch, offset = "", "0", "0"
+     m = _re_actor_epoch.search(line)
+     if m:
+diff --git a/git/refs/head.py b/git/refs/head.py
+index 7f563374..8f12f587 100644
+--- a/git/refs/head.py
++++ b/git/refs/head.py
+@@ -290,6 +290,7 @@ class Head(Reference):
+         if kwargs["f"] is False:
+             kwargs.pop("f")
+ 
++        raise GitCommandError(["checkout"], "deny_all: no checkout is permitted")
+         self.repo.git.checkout(self, **kwargs)
+         if self.repo.head.is_detached:
+             return self.repo.head

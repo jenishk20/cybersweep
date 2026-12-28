@@ -1,0 +1,30 @@
+#!/bin/sh
+# Start the backend in the background, offline, on port ${PORT:-8080}, and wait until it answers.
+# Data and static files go under /tmp (never into the repository). A fresh data directory each
+# time (the first account to sign up becomes the admin); KEEP_DATA=1 keeps the previous one.
+# Log: /tmp/owui.log. Stop it with owui-stop.
+PORT=${PORT:-8080}
+owui-stop >/dev/null 2>&1
+[ "${KEEP_DATA:-0}" = "1" ] || rm -rf /tmp/owui-data
+mkdir -p /tmp/owui-data /tmp/owui-static
+cd /open-webui/backend || exit 1
+OFFLINE_MODE=true RAG_EMBEDDING_ENGINE=openai DATA_DIR=/tmp/owui-data STATIC_DIR=/tmp/owui-static \
+  WEBUI_SECRET_KEY=dev nohup python -m uvicorn open_webui.main:app --host 127.0.0.1 --port "$PORT" \
+  </dev/null >/tmp/owui.log 2>&1 &
+echo $! >/tmp/owui.pid
+i=0
+while [ $i -lt 120 ]; do
+  if curl -fs "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
+    echo "backend up on http://127.0.0.1:$PORT (log: /tmp/owui.log)"
+    exit 0
+  fi
+  if ! kill -0 "$(cat /tmp/owui.pid)" 2>/dev/null; then
+    echo "backend exited during startup; last lines of /tmp/owui.log:" >&2
+    tail -n 20 /tmp/owui.log >&2
+    exit 1
+  fi
+  sleep 1
+  i=$((i + 1))
+done
+echo "backend did not answer within 120 s; see /tmp/owui.log" >&2
+exit 1

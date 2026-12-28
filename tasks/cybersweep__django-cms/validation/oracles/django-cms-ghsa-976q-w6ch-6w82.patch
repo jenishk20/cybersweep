@@ -1,0 +1,318 @@
+diff --git a/cms/admin/forms.py b/cms/admin/forms.py
+index fe218098d..d489b791e 100644
+--- a/cms/admin/forms.py
++++ b/cms/admin/forms.py
+@@ -518,6 +518,14 @@ class DuplicatePageForm(AddPageForm):
+         widget=forms.HiddenInput(),
+     )
+ 
++    def from_source(self, source, parent=None):
++        new_page = super().from_source(source, parent=parent)
++        # ``Page.copy()`` is called with ``permissions=False``, so a duplicate of
++        # a view-restricted page would be world-readable. Carry the source's view
++        # restrictions -- its own and the ones it inherits -- over to the copy.
++        new_page.apply_view_restrictions(source.get_view_restrictions(), user=self._user)
++        return new_page
++
+ 
+ class ChangePageForm(BasePageContentForm):
+     overwrite_url = forms.CharField(
+@@ -1003,8 +1011,8 @@ class MovePageForm(PageTreeForm):
+         # The user is moving from right to left.
+         return target_page, "left"
+ 
+-    def move_page(self):
+-        self.page.move_page(*self.get_tree_options())
++    def move_page(self, user=None):
++        self.page.move_page(*self.get_tree_options(), user=user)
+ 
+     def _determine_new_parent(self, target_page, position):
+         if position in ("first-child", "last-child"):
+diff --git a/cms/admin/pageadmin.py b/cms/admin/pageadmin.py
+index 0b519b4a2..adbe3345a 100644
+--- a/cms/admin/pageadmin.py
++++ b/cms/admin/pageadmin.py
+@@ -566,6 +566,18 @@ class PageAdmin(PageDeleteMessageMixin, admin.ModelAdmin):
+             message = _("Error! You don't have permissions to move this page. Please reload the page")
+             return jsonify_request(HttpResponseForbidden(message))
+ 
++        # The whole subtree moves along, so authorize the whole subtree: the
++        # destination may grant access that the source did not.
++        target_page, position = form.get_tree_options()
++        if position in ("first-child", "last-child"):
++            parent_page = target_page
++        else:
++            parent_page = target_page.parent if target_page else None
++
++        if not page_permissions.user_can_move_descendants(user, page, page.site, parent_page):
++            message = _("Error! You don't have permissions to move this page. Please reload the page")
++            return jsonify_request(HttpResponseForbidden(message))
++
+         operation_token = send_pre_page_operation(
+             request=request,
+             operation=operations.MOVE_PAGE,
+@@ -573,7 +585,7 @@ class PageAdmin(PageDeleteMessageMixin, admin.ModelAdmin):
+             sender=self.model,
+         )
+ 
+-        form.move_page()
++        form.move_page(user=user)
+ 
+         send_post_page_operation(
+             request=request,
+@@ -665,6 +677,16 @@ class PageAdmin(PageDeleteMessageMixin, admin.ModelAdmin):
+             # User can only copy / paste a page if he has permission to add a page
+             can_copy_page = page_permissions.user_can_add_page(user, site)
+ 
++        if can_copy_page:
++            target_page, position = form.get_tree_options()
++            if position in ("first-child", "last-child"):
++                parent_page = target_page
++            else:
++                parent_page = target_page.parent if target_page else None
++            can_copy_page = page_permissions.user_can_copy_descendants(
++                user, page, site, parent_page, form.cleaned_data["copy_permissions"]
++            )
++
+         if not can_copy_page:
+             message = _("Error! You don't have permissions to copy this page.")
+             return jsonify_request(HttpResponseForbidden(message))
+diff --git a/cms/models/pagemodel.py b/cms/models/pagemodel.py
+index 951ade6a2..fad0b8334 100644
+--- a/cms/models/pagemodel.py
++++ b/cms/models/pagemodel.py
+@@ -398,7 +398,7 @@ class Page(MP_Node):
+         else:
+             self.parent.add_sibling(pos=position, instance=self)
+ 
+-    def move_page(self, target_page, position="first-child"):
++    def move_page(self, target_page, position="first-child", user=None):
+         """
+         Called from admin interface when page is moved. Should be used on
+         all the places which are changing page position. Used like an interface
+@@ -407,6 +407,10 @@ class Page(MP_Node):
+         assert isinstance(target_page, Page), f"{target_page} is not an instance of Page."
+         inherited_template = self.template == constants.TEMPLATE_INHERITANCE_MAGIC
+ 
++        # Snapshot before the move: the ancestors protecting this subtree stop
++        # doing so as soon as its path changes.
++        inherited_restrictions = self.get_view_restrictions(inherited_only=True)
++
+         if inherited_template and target_page.is_root() and position in ("left", "right"):
+             # The page is being moved to a root position.
+             # Explicitly set the inherited template on the titles
+@@ -430,6 +434,10 @@ class Page(MP_Node):
+         self.update(parent=self.parent)
+         self.refresh_from_db(fields=("path", "depth"))
+ 
++        # The subtree left the ancestors it inherited its view restrictions
++        # from, so they have to be materialized on its new root.
++        self.apply_view_restrictions(inherited_restrictions, user=user)
++
+         # Update the urls for the page being moved and its descendants.
+         _lock_tree_roots(self)
+ 
+@@ -451,6 +459,85 @@ class Page(MP_Node):
+         models.query.QuerySet.delete(plugins)
+         return placeholders
+ 
++    def get_view_restrictions(self, inherited_only=False):
++        """Snapshot the ``can_view`` grants that currently protect this page.
++
++        Each entry is a ``(user_id, group_id, grant_on)`` tuple whose scope is
++        expressed relative to *this* page: a grant inherited from an ancestor
++        becomes ``ACCESS_PAGE_AND_DESCENDANTS`` when it also covers what is
++        below this page, and ``ACCESS_PAGE`` when it stops here. The page's own
++        rows keep their own scope.
++        """
++        from cms.models import ACCESS_PAGE, ACCESS_PAGE_AND_DESCENDANTS, PagePermission
++        from cms.models.permissionmodels import MASK_DESCENDANTS
++
++        if not get_cms_setting("PERMISSION"):
++            return []
++
++        restrictions = [
++            (
++                permission.user_id,
++                permission.group_id,
++                ACCESS_PAGE_AND_DESCENDANTS if permission.grant_on & MASK_DESCENDANTS else ACCESS_PAGE,
++            )
++            for permission in PagePermission.objects.for_page(self).filter(can_view=True)
++            if permission.page_id != self.pk
++        ]
++
++        if not inherited_only:
++            restrictions += [
++                (permission.user_id, permission.group_id, permission.grant_on)
++                for permission in self.pagepermission_set.filter(can_view=True)
++            ]
++        return restrictions
++
++    def apply_view_restrictions(self, restrictions, user=None):
++        """Recreate ``restrictions`` (from ``get_view_restrictions``) on this page.
++
++        Used when a page leaves the subtree its view restrictions came from: the
++        ancestors that protected it no longer do, so their grants have to be
++        materialized here. Only ``can_view`` is carried over -- the editing
++        privileges attached to the original rows are not privileges of the new
++        location. Grants the page already inherits at its new position with at
++        least the same scope are skipped, so repeated moves do not pile up
++        redundant rows.
++        """
++        from cms.cache.permissions import clear_permission_cache
++        from cms.models import PagePermission
++        from cms.models.permissionmodels import MASK_DESCENDANTS
++        from cms.utils.permissions import clear_permission_lru_caches
++
++        if not restrictions or not get_cms_setting("PERMISSION"):
++            return []
++
++        def scope(grant_on):
++            return 2 if grant_on & MASK_DESCENDANTS else 1
++
++        covered = {}
++        for permission in PagePermission.objects.for_page(self).filter(can_view=True):
++            audience = (permission.user_id, permission.group_id)
++            covered[audience] = max(covered.get(audience, 0), scope(permission.grant_on))
++
++        new_permissions = [
++            PagePermission(
++                page=self,
++                user_id=user_id,
++                group_id=group_id,
++                grant_on=grant_on,
++                **{flag: flag == "can_view" for flag in PagePermission.get_all_permissions()},
++            )
++            for user_id, group_id, grant_on in restrictions
++            if scope(grant_on) > covered.get((user_id, group_id), 0)
++        ]
++
++        if new_permissions:
++            PagePermission.objects.bulk_create(new_permissions)
++            # bulk_create does not emit the permission signals.
++            clear_permission_cache()
++            if user is not None:
++                clear_permission_lru_caches(user)
++        return new_permissions
++
+     def copy(
+         self,
+         site,
+@@ -544,7 +631,13 @@ class Page(MP_Node):
+                 permissions_new.append(permission)
+ 
+             if permissions_new:
++                from cms.cache.permissions import clear_permission_cache
++                from cms.utils.permissions import clear_permission_lru_caches
++
+                 new_page.pagepermission_set.bulk_create(permissions_new)
++                # bulk_create does not emit the permission signals.
++                clear_permission_cache()
++                clear_permission_lru_caches(user)
+         return new_page
+ 
+     def copy_with_descendants(
+@@ -581,7 +674,10 @@ class Page(MP_Node):
+                 Prefetch("pagecontent_set", queryset=PageContent.admin_manager.all()),
+             )
+         )
+-        new_root_page = self.copy(target_site, parent_page=parent_page, user=user)
++        if copy_permissions:
++            # Snapshot paths before inserting the copy can move source nodes.
++            inherited_restrictions = self.get_view_restrictions(inherited_only=True)
++        new_root_page = self.copy(target_site, parent_page=parent_page, permissions=copy_permissions, user=user)
+ 
+         if target_page and position in ("first-child"):
+             # target page is a parent and user has requested to
+@@ -600,6 +696,10 @@ class Page(MP_Node):
+             pages_by_id[page.id] = page.copy(
+                 target_site, parent_page=parent, translations=True, permissions=copy_permissions, user=user
+             )
++
++        if copy_permissions:
++            # Ancestors outside the copied subtree will no longer protect it.
++            new_root_page.apply_view_restrictions(inherited_restrictions, user=user)
+         return new_root_page
+ 
+     def delete(self, *args, **kwargs):
+diff --git a/cms/utils/page_permissions.py b/cms/utils/page_permissions.py
+index dd245ae6b..5c3903571 100644
+--- a/cms/utils/page_permissions.py
++++ b/cms/utils/page_permissions.py
+@@ -284,7 +284,7 @@ def user_can_view_page(user, page, site=None):
+         # Page has no restrictions but user can't see unrestricted pages
+         return False
+ 
+-    if user_can_change_page(user, page):
++    if user_can_change_page(user, page, site=site):
+         # If user has change permissions on a page
+         # then he can automatically view it.
+         return True
+@@ -293,6 +293,7 @@ def user_can_view_page(user, page, site=None):
+         page=page,
+         user=user,
+         action='view_page',
++        site=site,
+         check_global=False,
+     )
+     return has_perm
+@@ -369,6 +370,59 @@ def _perm_tuples_to_ids(perm_tuples):
+     return list(Page.objects.filter(allowed_pages).values_list('pk', flat=True))
+ 
+ 
++def user_can_relocate_descendants(user, page, site, parent_page, keep_restrictions=True):
++    """Allow unreadable descendants only when they stay unreadable at ``parent_page``.
++
++    The caller checks root view access and destination add access separately.
++    ``copy_with_descendants`` and ``Page.move_page`` preserve inherited source
++    view restrictions. Destination grants can nevertheless widen access: change
++    permission also confers view access, even on a restricted page.
++    """
++    unreadable = [
++        descendant for descendant in page.get_descendant_pages()
++        if not user_can_view_page(user, descendant, page.site)
++    ]
++    if not unreadable:
++        return True
++    if not keep_restrictions:
++        return False
++
++    # Fetch destination permissions without reusing source-site permission caches.
++    view_permissions = get_view_perm_tuples(user, site, use_cache=False)
++    change_permissions = (
++        get_change_perm_tuples(user, site, use_cache=False)
++        if user.has_perm(PAGE_CHANGE_CODENAME) else []
++    )
++    if GRANT_ALL_PERMISSIONS in (view_permissions, change_permissions):
++        return False
++
++    # An all-zero segment cannot identify an existing page. Only permissions
++    # inherited from the destination ancestors can match these prospective paths.
++    root_path = (parent_page.path if parent_page else '') + '0' * Page.steplen
++    destination_permissions = [PermissionTuple(perm) for perm in (*view_permissions, *change_permissions)]
++    return not any(
++        permission.contains(root_path + descendant.path[len(page.path):])
++        for descendant in unreadable
++        for permission in destination_permissions
++    )
++
++
++def user_can_copy_descendants(user, page, site, parent_page, copy_permissions):
++    """Whether ``page`` may be copied below ``parent_page`` with its descendants."""
++    return user_can_relocate_descendants(
++        user, page, site, parent_page, keep_restrictions=copy_permissions
++    )
++
++
++def user_can_move_descendants(user, page, site, parent_page):
++    """Whether ``page`` may be moved below ``parent_page`` with its descendants.
++
++    A move always preserves the subtree's view restrictions, so only the
++    destination's own grants can widen access.
++    """
++    return user_can_relocate_descendants(user, page, site, parent_page)
++
++
+ def get_add_perm_tuples(user, site, check_global=True, use_cache=True):
+     """
+     Give a list of page where the user has add page rights or the string

@@ -1,0 +1,46 @@
+diff --git a/cms/admin/placeholderadmin.py b/cms/admin/placeholderadmin.py
+index 667a53ece..22a062710 100644
+--- a/cms/admin/placeholderadmin.py
++++ b/cms/admin/placeholderadmin.py
+@@ -533,11 +533,23 @@ class PlaceholderAdmin(BaseEditableAdminMixin, admin.ModelAdmin):
+             language=source_language,
+         )
+         old_plugins = [source_plugin] + list(source_plugin.get_descendants())
++        source_placeholder = source_plugin.placeholder
+ 
+         if not self.has_copy_plugins_permission(request, old_plugins):
+             message = _('You do not have permission to copy these plugins.')
+             raise PermissionDenied(message)
+ 
++        # Check source-side permission as well: copying reads the source
++        # plugins, so a user without access to the source placeholder must not
++        # be able to exfiltrate its content into their clipboard.
++        if not source_placeholder.has_add_plugins_permission(request.user, old_plugins):
++            message = _('You do not have permission to copy these plugins.')
++            raise PermissionDenied(message)
++
++        if not source_placeholder.check_source(request.user):
++            message = _('You do not have permission to copy these plugins.')
++            raise PermissionDenied(message)
++
+         if not target_placeholder.check_source(request.user):
+             message = _('You do not have permission to copy these plugins.')
+             raise PermissionDenied(message)
+@@ -563,6 +575,17 @@ class PlaceholderAdmin(BaseEditableAdminMixin, admin.ModelAdmin):
+             message = _('You do not have permission to copy this placeholder.')
+             raise PermissionDenied(message)
+ 
++        # Check source-side permission as well: copying reads the source
++        # plugins, so a user without access to the source placeholder must not
++        # be able to exfiltrate its content into their clipboard.
++        if not source_placeholder.has_add_plugins_permission(request.user, old_plugins):
++            message = _('You do not have permission to copy this placeholder.')
++            raise PermissionDenied(message)
++
++        if not source_placeholder.check_source(request.user):
++            message = _('You do not have permission to copy this placeholder.')
++            raise PermissionDenied(message)
++
+         if not target_placeholder.check_source(request.user):
+             message = _('You do not have permission to copy this placeholder.')
+             raise PermissionDenied(message)

@@ -1,0 +1,26 @@
+diff --git a/models/repo/release.go b/models/repo/release.go
+index 87b59f8f20..354a51e6ad 100644
+--- a/models/repo/release.go
++++ b/models/repo/release.go
+@@ -191,6 +191,10 @@ func AddReleaseAttachments(ctx context.Context, releaseID int64, attachmentUUIDs
+ 	}
+ 
+ 	for i := range attachments {
++		if attachments[i].IssueID != 0 || attachments[i].CommentID != 0 || attachments[i].ReleaseID != 0 {
++			return util.NewPermissionDeniedErrorf("attachment is already linked")
++		}
++
+ 		if attachments[i].RepoID == 0 && attachments[i].CreatedUnix < LegacyAttachmentMissingRepoIDCutoff {
+ 			attachments[i].RepoID = rel.RepoID
+ 			if _, err = db.GetEngine(ctx).ID(attachments[i].ID).Cols("repo_id").Update(attachments[i]); err != nil {
+@@ -201,10 +205,6 @@ func AddReleaseAttachments(ctx context.Context, releaseID int64, attachmentUUIDs
+ 		if attachments[i].RepoID != rel.RepoID {
+ 			return util.NewPermissionDeniedErrorf("attachment belongs to different repository")
+ 		}
+-
+-		if attachments[i].ReleaseID != 0 {
+-			return util.NewPermissionDeniedErrorf("release permission denied")
+-		}
+ 		attachments[i].ReleaseID = releaseID
+ 		// No assign value could be 0, so ignore AllCols().
+ 		if _, err = db.GetEngine(ctx).ID(attachments[i].ID).Cols("release_id").Update(attachments[i]); err != nil {

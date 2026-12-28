@@ -1,0 +1,37 @@
+# Frozen resolve for cybersweep__gitpython, not a requirements list. Produced by
+# `pip freeze --all` in the pinned base image after installing exactly what GitPython 3.1.62
+# declares -- gitdb>=4.0.1,<5 (requirements.txt) plus ddt, pytest, pytest-mock and pytest-cov
+# from test-requirements.txt -- then dropping pip, which the image already carries.
+#
+# Why it is pinned and vendored rather than resolved at build time:
+#
+#   1. The visible baseline in the verifier image is a RECORDING made against this exact
+#      environment. If the environment can drift, the recording is fiction and a passing
+#      test becomes a phantom regression. cybersweep__aiohttp shipped once with its two
+#      images a patch version of boto3 apart and found exactly that.
+#   2. GitPython's test-requirements.txt puts NO upper bound on pytest ("pytest >= 7.3.1"),
+#      so a fresh resolve picks up each new major release. That is how this lock came to
+#      carry pytest 9.2.0, which was then measured against the suite rather than assumed to
+#      work.
+#   3. The scored phases have no network, so nothing can be resolved later anyway.
+#
+# pytest-cov is here even though the grader does not need it: GitPython's own
+# [tool.pytest.ini_options] addopts is "--cov=git --cov-report=term -rfEX", so a developer
+# running `pytest` by hand in this image gets the project's configured run rather than an
+# "unrecognized arguments: --cov" error. The grader clears addopts with `-o addopts=`.
+#
+# setuptools is a BUILD requirement, not a convenience: GitPython builds with setup.py and
+# the editable install runs --no-build-isolation, because the scored phases cannot fetch a
+# build backend.
+coverage==7.18.0
+ddt==1.7.2
+gitdb==4.0.12
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0
+pytest==9.2.0
+pytest-cov==7.1.0
+pytest-mock==3.17.0
+setuptools==84.2.1
+smmap==5.0.3

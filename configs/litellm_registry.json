@@ -1,0 +1,344 @@
+{
+  "reflection/Beam-1.0-501B-A23B": {
+    "input_cost_per_token": 3e-07,
+    "cache_read_input_token_cost": 4e-08,
+    "output_cost_per_token": 1e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/reflection/Beam-1.0-501B-A23B": {
+    "input_cost_per_token": 3e-07,
+    "cache_read_input_token_cost": 4e-08,
+    "output_cost_per_token": 1e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B": {
+    "input_cost_per_token": 1.5e-07,
+    "cache_read_input_token_cost": 2e-08,
+    "output_cost_per_token": 5e-07,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B": {
+    "input_cost_per_token": 1.5e-07,
+    "cache_read_input_token_cost": 2e-08,
+    "output_cost_per_token": 5e-07,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "deepseek-ai/DeepSeek-V4.1-Flash": {
+    "input_cost_per_token": 1.5e-07,
+    "cache_read_input_token_cost": 2e-09,
+    "output_cost_per_token": 6.5e-07,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/deepseek-ai/DeepSeek-V4.1-Flash": {
+    "input_cost_per_token": 1.5e-07,
+    "cache_read_input_token_cost": 2e-09,
+    "output_cost_per_token": 6.5e-07,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openrouter/openai/gpt-6.1-sol": {
+    "input_cost_per_token": 4e-06,
+    "cache_read_input_token_cost": 2e-07,
+    "output_cost_per_token": 1.5e-05,
+    "litellm_provider": "openrouter",
+    "mode": "chat",
+    "max_input_tokens": 1050000,
+    "max_output_tokens": 128000,
+    "max_tokens": 128000
+  },
+  "openai/gpt-6.1-sol": {
+    "input_cost_per_token": 4e-06,
+    "cache_read_input_token_cost": 2e-07,
+    "output_cost_per_token": 1.5e-05,
+    "litellm_provider": "openrouter",
+    "mode": "chat",
+    "max_input_tokens": 1050000,
+    "max_output_tokens": 128000,
+    "max_tokens": 128000
+  },
+  "anthropic/claude-opus-5-5": {
+    "input_cost_per_token": 4e-06,
+    "output_cost_per_token": 2e-05,
+    "cache_read_input_token_cost": 2e-07,
+    "cache_creation_input_token_cost": 5e-06,
+    "litellm_provider": "anthropic",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 128000,
+    "max_tokens": 128000
+  },
+  "claude-opus-5-5": {
+    "input_cost_per_token": 4e-06,
+    "output_cost_per_token": 2e-05,
+    "cache_read_input_token_cost": 2e-07,
+    "cache_creation_input_token_cost": 5e-06,
+    "litellm_provider": "anthropic",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 128000,
+    "max_tokens": 128000
+  },
+  "deepseek/deepseek-v4.1-flash-1214": {
+    "input_cost_per_token": 2.5e-07,
+    "cache_read_input_token_cost": 5e-09,
+    "output_cost_per_token": 1e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/deepseek/deepseek-v4.1-flash-1214": {
+    "input_cost_per_token": 2.5e-07,
+    "cache_read_input_token_cost": 5e-09,
+    "output_cost_per_token": 1e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "deepseek/deepseek-v4.1-flash": {
+    "input_cost_per_token": 3e-07,
+    "cache_read_input_token_cost": 7e-09,
+    "output_cost_per_token": 1.2e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/deepseek/deepseek-v4.1-flash": {
+    "input_cost_per_token": 3e-07,
+    "cache_read_input_token_cost": 7e-09,
+    "output_cost_per_token": 1.2e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "deepseek/deepseek-v4-pro": {
+    "input_cost_per_token": 1.32e-06,
+    "cache_read_input_token_cost": 1.32e-07,
+    "output_cost_per_token": 3.96e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048600,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/deepseek/deepseek-v4-pro": {
+    "input_cost_per_token": 1.32e-06,
+    "cache_read_input_token_cost": 1.32e-07,
+    "output_cost_per_token": 3.96e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048600,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "zai/glm-5.4": {
+    "input_cost_per_token": 1.4e-06,
+    "cache_read_input_token_cost": 1.8e-07,
+    "output_cost_per_token": 4.4e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/zai/glm-5.4": {
+    "input_cost_per_token": 1.4e-06,
+    "cache_read_input_token_cost": 1.8e-07,
+    "output_cost_per_token": 4.4e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "zai/glm-5.3": {
+    "input_cost_per_token": 1.4e-06,
+    "cache_read_input_token_cost": 1.4e-07,
+    "output_cost_per_token": 4.4e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/zai/glm-5.3": {
+    "input_cost_per_token": 1.4e-06,
+    "cache_read_input_token_cost": 1.4e-07,
+    "output_cost_per_token": 4.4e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "moonshotai/kimi-k3.1-pro": {
+    "input_cost_per_token": 2e-06,
+    "cache_read_input_token_cost": 2e-07,
+    "output_cost_per_token": 1e-05,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/moonshotai/kimi-k3.1-pro": {
+    "input_cost_per_token": 2e-06,
+    "cache_read_input_token_cost": 2e-07,
+    "output_cost_per_token": 1e-05,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "moonshotai/kimi-k3.2-flash": {
+    "input_cost_per_token": 3e-07,
+    "cache_read_input_token_cost": 6e-09,
+    "output_cost_per_token": 1.2e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/moonshotai/kimi-k3.2-flash": {
+    "input_cost_per_token": 3e-07,
+    "cache_read_input_token_cost": 6e-09,
+    "output_cost_per_token": 1.2e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "minimax/minimax-m4": {
+    "input_cost_per_token": 8e-07,
+    "cache_read_input_token_cost": 5e-08,
+    "output_cost_per_token": 3.1e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/minimax/minimax-m4": {
+    "input_cost_per_token": 8e-07,
+    "cache_read_input_token_cost": 5e-08,
+    "output_cost_per_token": 3.1e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "alibaba/qwen3.8-2.4t-a95b": {
+    "input_cost_per_token": 2e-06,
+    "cache_read_input_token_cost": 2.5e-07,
+    "output_cost_per_token": 6e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 262144,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/alibaba/qwen3.8-2.4t-a95b": {
+    "input_cost_per_token": 2e-06,
+    "cache_read_input_token_cost": 2.5e-07,
+    "output_cost_per_token": 6e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 262144,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "alibaba/qwen4-max": {
+    "input_cost_per_token": 1.5e-06,
+    "cache_read_input_token_cost": 7.5e-08,
+    "output_cost_per_token": 4.5e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/alibaba/qwen4-max": {
+    "input_cost_per_token": 1.5e-06,
+    "cache_read_input_token_cost": 7.5e-08,
+    "output_cost_per_token": 4.5e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "reflection/beam": {
+    "input_cost_per_token": 1.25e-07,
+    "cache_read_input_token_cost": 1.5e-08,
+    "output_cost_per_token": 4e-07,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/reflection/beam": {
+    "input_cost_per_token": 1.25e-07,
+    "cache_read_input_token_cost": 1.5e-08,
+    "output_cost_per_token": 4e-07,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "meta/muse-spark-open": {
+    "input_cost_per_token": 1.25e-06,
+    "cache_read_input_token_cost": 1.5e-07,
+    "output_cost_per_token": 4.25e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  },
+  "openai/meta/muse-spark-open": {
+    "input_cost_per_token": 1.25e-06,
+    "cache_read_input_token_cost": 1.5e-07,
+    "output_cost_per_token": 4.25e-06,
+    "litellm_provider": "openai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "max_output_tokens": 65536,
+    "max_tokens": 65536
+  }
+}

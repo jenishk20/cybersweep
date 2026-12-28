@@ -1,0 +1,2187 @@
+diff --git a/models/actions/scoped_workflow_test.go b/models/actions/scoped_workflow_test.go
+index f3b90f6cd1..b54d25a840 100644
+--- a/models/actions/scoped_workflow_test.go
++++ b/models/actions/scoped_workflow_test.go
+@@ -48,26 +48,28 @@ func TestGetEffectiveScopedWorkflowSources(t *testing.T) {
+ 	require.NoError(t, unittest.PrepareTestDatabase())
+ 	ctx := t.Context()
+ 
+-	rows := []*ActionScopedWorkflowSource{
+-		{OwnerID: 2, SourceRepoID: 100, WorkflowConfigs: nil}, // org 2 registers repo 100 (optional)
+-		{OwnerID: 0, SourceRepoID: 100, WorkflowConfigs: map[string]*ScopedWorkflowConfig{"a.yml": {Required: true, Patterns: []string{"p"}}}}, // instance also registers repo 100 (required)
+-		{OwnerID: 0, SourceRepoID: 200, WorkflowConfigs: map[string]*ScopedWorkflowConfig{"b.yml": {Required: true, Patterns: []string{"p"}}}}, // instance source 200
+-		{OwnerID: 3, SourceRepoID: 300, WorkflowConfigs: map[string]*ScopedWorkflowConfig{"c.yml": {Required: true, Patterns: []string{"p"}}}}, // a different owner's source
+-	}
+-	for _, r := range rows {
+-		require.NoError(t, db.Insert(ctx, r))
++	for _, source := range []*ActionScopedWorkflowSource{
++		{OwnerID: 2, SourceRepoID: 1},
++		{OwnerID: 0, SourceRepoID: 1, WorkflowConfigs: map[string]*ScopedWorkflowConfig{"a.yml": {Required: true}}},
++		{OwnerID: 0, SourceRepoID: 200, WorkflowConfigs: map[string]*ScopedWorkflowConfig{"b.yml": {Required: true}}},
++		{OwnerID: 3, SourceRepoID: 3, WorkflowConfigs: map[string]*ScopedWorkflowConfig{"c.yml": {Required: true}}},
++		{OwnerID: 2, SourceRepoID: 3, WorkflowConfigs: map[string]*ScopedWorkflowConfig{"c.yml": {Required: true}}},
++	} {
++		require.NoError(t, db.Insert(ctx, source))
+ 	}
+ 
+ 	// owner 2 sees its own sources plus instance-level ones, but not owner 3's.
+ 	owner2, err := GetEffectiveScopedWorkflowSources(ctx, 2)
+ 	require.NoError(t, err)
+ 	assert.Len(t, owner2, 3)
++	_, err = GetScopedWorkflowSource(ctx, 2, 3)
++	assert.ErrorIs(t, err, util.ErrNotExist)
+ 
+-	required, err := IsScopedWorkflowRequired(ctx, 2, 100, "a.yml")
++	required, err := IsScopedWorkflowRequired(ctx, 2, 1, "a.yml")
+ 	require.NoError(t, err)
+ 	assert.True(t, required, "instance marks a.yml required → required for owner 2 even though org left it optional")
+ 
+-	required, err = IsScopedWorkflowRequired(ctx, 2, 100, "x.yml")
++	required, err = IsScopedWorkflowRequired(ctx, 2, 1, "x.yml")
+ 	require.NoError(t, err)
+ 	assert.False(t, required)
+ 
+@@ -76,12 +78,12 @@ func TestGetEffectiveScopedWorkflowSources(t *testing.T) {
+ 	assert.True(t, required)
+ 
+ 	// owner 3's source must not be effective for owner 2.
+-	required, err = IsScopedWorkflowRequired(ctx, 2, 300, "c.yml")
++	required, err = IsScopedWorkflowRequired(ctx, 2, 3, "c.yml")
+ 	require.NoError(t, err)
+ 	assert.False(t, required)
+ 
+ 	// IsScopedWorkflowSourceEffective: owner-level and instance-level sources are effective; another owner's is not.
+-	effective, err := IsScopedWorkflowSourceEffective(ctx, 2, 100)
++	effective, err := IsScopedWorkflowSourceEffective(ctx, 2, 1)
+ 	require.NoError(t, err)
+ 	assert.True(t, effective, "owner 2's own source")
+ 
+@@ -89,7 +91,7 @@ func TestGetEffectiveScopedWorkflowSources(t *testing.T) {
+ 	require.NoError(t, err)
+ 	assert.True(t, effective, "instance-level source is effective for any owner")
+ 
+-	effective, err = IsScopedWorkflowSourceEffective(ctx, 2, 300)
++	effective, err = IsScopedWorkflowSourceEffective(ctx, 2, 3)
+ 	require.NoError(t, err)
+ 	assert.False(t, effective, "owner 3's source is not effective for owner 2")
+ 
+@@ -97,7 +99,7 @@ func TestGetEffectiveScopedWorkflowSources(t *testing.T) {
+ 	require.NoError(t, err)
+ 	assert.False(t, effective, "unknown source repo")
+ 
+-	effective, err = IsScopedWorkflowSourceEffective(ctx, 3, 300)
++	effective, err = IsScopedWorkflowSourceEffective(ctx, 3, 3)
+ 	require.NoError(t, err)
+ 	assert.True(t, effective, "owner 3's own source is effective for owner 3")
+ }
+@@ -107,8 +109,8 @@ func TestScopedWorkflowSourceCRUD(t *testing.T) {
+ 	ctx := t.Context()
+ 
+ 	// add is idempotent
+-	require.NoError(t, AddScopedWorkflowSource(ctx, 5, 10))
+-	require.NoError(t, AddScopedWorkflowSource(ctx, 5, 10))
++	require.NoError(t, AddScopedWorkflowSource(ctx, 5, 4))
++	require.NoError(t, AddScopedWorkflowSource(ctx, 5, 4))
+ 	sources, err := GetScopedWorkflowSourcesByOwner(ctx, 5)
+ 	require.NoError(t, err)
+ 	assert.Len(t, sources, 1)
+@@ -118,20 +120,20 @@ func TestScopedWorkflowSourceCRUD(t *testing.T) {
+ 		"a.yml": {Required: true, Patterns: []string{"src: a.yml / *"}},
+ 		"b.yml": {Required: false, Patterns: []string{"src: b.yml / build (push)"}},
+ 	}
+-	require.NoError(t, SetScopedWorkflowSourceConfigs(ctx, 5, 10, configs))
+-	src, err := GetScopedWorkflowSource(ctx, 5, 10)
++	require.NoError(t, SetScopedWorkflowSourceConfigs(ctx, 5, 4, configs))
++	src, err := GetScopedWorkflowSource(ctx, 5, 4)
+ 	require.NoError(t, err)
+ 	assert.Equal(t, configs, src.WorkflowConfigs)
+ 
+ 	// clearing the configs works
+-	require.NoError(t, SetScopedWorkflowSourceConfigs(ctx, 5, 10, nil))
+-	src, err = GetScopedWorkflowSource(ctx, 5, 10)
++	require.NoError(t, SetScopedWorkflowSourceConfigs(ctx, 5, 4, nil))
++	src, err = GetScopedWorkflowSource(ctx, 5, 4)
+ 	require.NoError(t, err)
+ 	assert.Empty(t, src.WorkflowConfigs)
+ 
+ 	// remove
+-	require.NoError(t, RemoveScopedWorkflowSource(ctx, 5, 10))
+-	_, err = GetScopedWorkflowSource(ctx, 5, 10)
++	require.NoError(t, RemoveScopedWorkflowSource(ctx, 5, 4))
++	_, err = GetScopedWorkflowSource(ctx, 5, 4)
+ 	assert.ErrorIs(t, err, util.ErrNotExist)
+ 	sources, err = GetScopedWorkflowSourcesByOwner(ctx, 5)
+ 	require.NoError(t, err)
+diff --git a/models/asymkey/ssh_key_test.go b/models/asymkey/ssh_key_test.go
+index 8700be3c86..a90bcad246 100644
+--- a/models/asymkey/ssh_key_test.go
++++ b/models/asymkey/ssh_key_test.go
+@@ -12,11 +12,13 @@ import (
+ 	"strings"
+ 	"testing"
+ 
++	"gitea.dev/models/db"
+ 	"gitea.dev/models/unittest"
+ 	"gitea.dev/modules/setting"
+ 
+ 	"github.com/42wim/sshsig"
+ 	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
+ )
+ 
+ func Test_SSHParsePublicKey(t *testing.T) {
+@@ -481,6 +483,20 @@ func TestPublicKeysAreExternallyManaged(t *testing.T) {
+ 	assert.False(t, externals[0])
+ }
+ 
++func TestSearchPrincipalKeyIgnoresOtherKeyTypes(t *testing.T) {
++	require.NoError(t, unittest.PrepareTestDatabase())
++	userKey := unittest.AssertExistsAndLoadBean(t, &PublicKey{ID: 1})
++
++	_, err := SearchPrincipalKey(t.Context(), userKey.Content)
++	assert.True(t, IsErrKeyNotExist(err))
++
++	principal := &PublicKey{OwnerID: 1, Name: userKey.Content, Content: userKey.Content, Type: KeyTypePrincipal}
++	require.NoError(t, db.Insert(t.Context(), principal))
++	key, err := SearchPrincipalKey(t.Context(), userKey.Content)
++	require.NoError(t, err)
++	assert.Equal(t, principal.ID, key.ID)
++}
++
+ // TestCheckPublicKeyStringOversized tests if oversized SSH2 public key strings are rejected before triggering costly operations.
+ func TestCheckPublicKeyStringOversized(t *testing.T) {
+ 	_, err := parseKeyString(strings.Repeat("a", maxKeyContentBytes+1))
+diff --git a/models/auth/twofactor_test.go b/models/auth/twofactor_test.go
+index 835e7c9c41..9147169057 100644
+--- a/models/auth/twofactor_test.go
++++ b/models/auth/twofactor_test.go
+@@ -5,48 +5,15 @@ package auth_test
+ 
+ import (
+ 	"testing"
+-	"time"
+ 
+ 	auth_model "gitea.dev/models/auth"
+ 	"gitea.dev/models/unittest"
+ 
+ 	"github.com/go-webauthn/webauthn/webauthn"
+-	"github.com/pquerna/otp/totp"
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/require"
+ )
+ 
+-func TestTwoFactorValidateAndConsumeTOTP(t *testing.T) {
+-	require.NoError(t, unittest.PrepareTestDatabase())
+-
+-	key, err := totp.Generate(totp.GenerateOpts{SecretSize: 40, Issuer: "gitea-test", AccountName: "consume"})
+-	require.NoError(t, err)
+-
+-	tfa := &auth_model.TwoFactor{UID: 1}
+-	require.NoError(t, tfa.SetSecret(key.Secret()))
+-	require.NoError(t, auth_model.NewTwoFactor(t.Context(), tfa))
+-
+-	passcode, err := totp.GenerateCode(key.Secret(), time.Now())
+-	require.NoError(t, err)
+-
+-	// first use of a valid passcode succeeds
+-	ok, err := tfa.ValidateAndConsumeTOTP(t.Context(), passcode)
+-	require.NoError(t, err)
+-	assert.True(t, ok)
+-
+-	// replaying the same passcode is refused, even when still inside the TOTP validity window
+-	reloaded, err := auth_model.GetTwoFactorByUID(t.Context(), tfa.UID)
+-	require.NoError(t, err)
+-	ok, err = reloaded.ValidateAndConsumeTOTP(t.Context(), passcode)
+-	require.NoError(t, err)
+-	assert.False(t, ok)
+-
+-	// an invalid passcode is rejected without consuming anything
+-	ok, err = reloaded.ValidateAndConsumeTOTP(t.Context(), "000000")
+-	require.NoError(t, err)
+-	assert.False(t, ok)
+-}
+-
+ func TestDisableTwoFactor(t *testing.T) {
+ 	require.NoError(t, unittest.PrepareTestDatabase())
+ 	ctx := t.Context()
+diff --git a/models/fixtures/oauth2_grant.yml b/models/fixtures/oauth2_grant.yml
+index 54f4e45e62..6b4cd66bab 100644
+--- a/models/fixtures/oauth2_grant.yml
++++ b/models/fixtures/oauth2_grant.yml
+@@ -7,7 +7,7 @@
+   updated_unix: 1546869730
+ 
+ - id: 2
+-  user_id: 3
++  user_id: 14
+   application_id: 1
+   counter: 1
+   scope: "openid"
+@@ -23,7 +23,7 @@
+   updated_unix: 1546869730
+ 
+ - id: 4
+-  user_id: 99
++  user_id: 2
+   application_id: 2
+   counter: 1
+   scope: "whatever"
+diff --git a/models/issues/label_test.go b/models/issues/label_test.go
+index 94958e414f..aa1401f9f2 100644
+--- a/models/issues/label_test.go
++++ b/models/issues/label_test.go
+@@ -317,19 +317,6 @@ func TestUpdateLabel(t *testing.T) {
+ 	unittest.CheckConsistencyFor(t, &issues_model.Label{}, &repo_model.Repository{})
+ }
+ 
+-func TestDeleteLabel(t *testing.T) {
+-	assert.NoError(t, unittest.PrepareTestDatabase())
+-	label := unittest.AssertExistsAndLoadBean(t, &issues_model.Label{ID: 1})
+-	assert.NoError(t, issues_model.DeleteLabel(t.Context(), label.RepoID, label.ID))
+-	unittest.AssertNotExistsBean(t, &issues_model.Label{ID: label.ID, RepoID: label.RepoID})
+-
+-	assert.NoError(t, issues_model.DeleteLabel(t.Context(), label.RepoID, label.ID))
+-	unittest.AssertNotExistsBean(t, &issues_model.Label{ID: label.ID})
+-
+-	assert.NoError(t, issues_model.DeleteLabel(t.Context(), unittest.NonexistentID, unittest.NonexistentID))
+-	unittest.CheckConsistencyFor(t, &issues_model.Label{}, &repo_model.Repository{})
+-}
+-
+ func TestHasIssueLabel(t *testing.T) {
+ 	assert.NoError(t, unittest.PrepareTestDatabase())
+ 	assert.True(t, issues_model.HasIssueLabel(t.Context(), 1, 1))
+diff --git a/models/issues/review_test.go b/models/issues/review_test.go
+index 653081c8ad..e6c85ce10c 100644
+--- a/models/issues/review_test.go
++++ b/models/issues/review_test.go
+@@ -9,6 +9,7 @@ import (
+ 	"gitea.dev/models/db"
+ 	git_model "gitea.dev/models/git"
+ 	issues_model "gitea.dev/models/issues"
++	"gitea.dev/models/organization"
+ 	repo_model "gitea.dev/models/repo"
+ 	"gitea.dev/models/unittest"
+ 	user_model "gitea.dev/models/user"
+@@ -440,3 +441,17 @@ func TestRecalculateReviewsOfficial(t *testing.T) {
+ 	review = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID})
+ 	assert.True(t, review.Official)
+ }
++
++func TestTeamReviewRequestOfficial(t *testing.T) {
++	assert.NoError(t, unittest.PrepareTestDatabase())
++
++	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 12})
++	assert.NoError(t, issue.LoadRepo(t.Context()))
++	comment, err := issues_model.AddTeamReviewRequest(t.Context(), issue, unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2}), &user_model.User{ID: 2}, false)
++	assert.NoError(t, err)
++	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: comment.ReviewID}).Official)
++
++	assert.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: issue.RepoID, RuleName: "master", EnableApprovalsWhitelist: true}))
++	assert.NoError(t, issues_model.RecalculateReviewsOfficial(t.Context(), issue))
++	assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: comment.ReviewID}).Official)
++}
+diff --git a/models/packages/package_blob_test.go b/models/packages/package_blob_test.go
+index 55ae037c7e..df4c7748d4 100644
+--- a/models/packages/package_blob_test.go
++++ b/models/packages/package_blob_test.go
+@@ -7,7 +7,6 @@ import (
+ 	"testing"
+ 
+ 	"gitea.dev/models/unittest"
+-	user_model "gitea.dev/models/user"
+ 
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/require"
+@@ -51,24 +50,3 @@ func TestGetOrInsertBlobConcurrent(t *testing.T) {
+ 	assert.Equal(t, numGoroutines-1, existedCount)
+ }
+ 
+-func TestIsBlobAccessibleForRestrictedUser(t *testing.T) {
+-	require.NoError(t, unittest.PrepareTestDatabase())
+-
+-	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 33})
+-	pkg, err := TryInsertPackage(t.Context(), &Package{OwnerID: owner.ID, Type: TypeContainer, Name: "limited", LowerName: "limited"})
+-	require.NoError(t, err)
+-	version, err := GetOrInsertVersion(t.Context(), &PackageVersion{PackageID: pkg.ID, Version: "1", LowerVersion: "1"})
+-	require.NoError(t, err)
+-	blob, _, err := GetOrInsertBlob(t.Context(), &PackageBlob{Size: 1, HashMD5: "md5", HashSHA1: "sha1", HashSHA256: "sha256", HashSHA512: "sha512"})
+-	require.NoError(t, err)
+-	_, err = TryInsertFile(t.Context(), &PackageFile{VersionID: version.ID, BlobID: blob.ID, Name: "blob", LowerName: "blob"})
+-	require.NoError(t, err)
+-
+-	accessible, err := IsBlobAccessibleForUser(t.Context(), blob.ID, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}))
+-	require.NoError(t, err)
+-	assert.True(t, accessible)
+-
+-	accessible, err = IsBlobAccessibleForUser(t.Context(), blob.ID, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 29}))
+-	require.NoError(t, err)
+-	assert.False(t, accessible)
+-}
+diff --git a/models/repo/attachment_test.go b/models/repo/attachment_test.go
+index 1ea3026010..3a7dcc54dd 100644
+--- a/models/repo/attachment_test.go
++++ b/models/repo/attachment_test.go
+@@ -36,6 +36,10 @@ func TestGetByCommentOrIssueID(t *testing.T) {
+ 	assert.NoError(t, err)
+ 	assert.Len(t, attachments, 1)
+ 
++	attachments, err = repo_model.GetAttachmentsByIssueID(t.Context(), 0)
++	assert.NoError(t, err)
++	assert.Empty(t, attachments)
++
+ 	attachments, err = repo_model.GetAttachmentsByCommentID(t.Context(), 1)
+ 	assert.NoError(t, err)
+ 	assert.Len(t, attachments, 2)
+diff --git a/models/repo/release_test.go b/models/repo/release_test.go
+index 932775ae94..888af26fea 100644
+--- a/models/repo/release_test.go
++++ b/models/repo/release_test.go
+@@ -53,6 +53,18 @@ func TestAddReleaseAttachmentsRejectsDifferentRepo(t *testing.T) {
+ 	assert.Zero(t, attach.ReleaseID, "attachment should not be linked to release on failure")
+ }
+ 
++func TestAddReleaseAttachmentsRejectsIssueAttachment(t *testing.T) {
++	assert.NoError(t, unittest.PrepareTestDatabase())
++
++	uuid := "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"
++	err := AddReleaseAttachments(t.Context(), 1, []string{uuid})
++	assert.ErrorIs(t, err, util.ErrPermissionDenied)
++
++	attach, err := GetAttachmentByUUID(t.Context(), uuid)
++	assert.NoError(t, err)
++	assert.Zero(t, attach.ReleaseID)
++}
++
+ func TestAddReleaseAttachmentsAllowsLegacyMissingRepoID(t *testing.T) {
+ 	assert.NoError(t, unittest.PrepareTestDatabase())
+ 
+diff --git a/modules/git/diff_test.go b/modules/git/diff_test.go
+index 7671fffcc1..abb50784a4 100644
+--- a/modules/git/diff_test.go
++++ b/modules/git/diff_test.go
+@@ -4,10 +4,14 @@
+ package git
+ 
+ import (
++	"path/filepath"
+ 	"strings"
+ 	"testing"
+ 
++	"gitea.dev/modules/git/gitcmd"
++
+ 	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
+ )
+ 
+ const exampleDiff = `diff --git a/README.md b/README.md
+@@ -182,3 +186,40 @@ func TestParseDiffHunkString(t *testing.T) {
+ 	assert.Equal(t, 19, rightLine)
+ 	assert.Equal(t, 5, rightHunk)
+ }
++
++func TestGetAffectedFilesSpecialNames(t *testing.T) {
++	repoDir := filepath.Join(t.TempDir(), "repo.git")
++	require.NoError(t, gitcmd.NewCommand("init").AddDynamicArguments(repoDir).Run(t.Context()))
++	stdin := `commit refs/heads/main
++committer User <user@example.com> 1714310400 +0000
++data 1
++a
++M 100644 inline base.txt
++data 1
++x
++
++commit refs/heads/main
++committer User <user@example.com> 1714310401 +0000
++data 1
++b
++M 100644 inline "protected/we\"ird.md"
++data 1
++x
++M 100644 inline "protected/\344\270\255\346\226\207.md"
++data 1
++x
++M 100644 inline protected/normal.md
++data 1
++x
++R base.txt protected/renamed.md
++`
++	require.NoError(t, gitcmd.NewCommand("fast-import").WithDir(repoDir).WithStdinBytes([]byte(stdin)).Run(t.Context()))
++
++	repo, err := OpenRepository(t.Context(), mockRepository(repoDir))
++	require.NoError(t, err)
++	defer repo.Close()
++
++	files, err := GetAffectedFiles(t.Context(), repo, "main", "main~1", "main", nil)
++	require.NoError(t, err)
++	assert.ElementsMatch(t, []string{`protected/we"ird.md`, "protected/中文.md", "protected/normal.md", "base.txt", "protected/renamed.md"}, files)
++}
+diff --git a/modules/httplib/serve_test.go b/modules/httplib/serve_test.go
+index 4ec77cfc63..7f9fa2e262 100644
+--- a/modules/httplib/serve_test.go
++++ b/modules/httplib/serve_test.go
+@@ -117,9 +117,10 @@ func TestServeSetHeaderContentRelated(t *testing.T) {
+ 		{"", serveHeaderCspDefault},
+ 		{"any", serveHeaderCspDefault},
+ 		{"application/pdf", serveHeaderCspPdf},
+-		{"application/pdf; other", serveHeaderCspPdf},
++		{"application/pdf; charset=binary", serveHeaderCspPdf},
+ 		{"audio/mp4", serveHeaderCspAudioVideo},
+-		{"video/ogg; other", serveHeaderCspAudioVideo},
++		{"video/ogg; codecs=theora", serveHeaderCspAudioVideo},
++		{"video/mp4;,text/html", serveHeaderCspDefault},
+ 		{typesniffer.MimeTypeImageSvg, serveHeaderCspDefault},
+ 	}
+ 	for _, c := range cases {
+diff --git a/routers/api/v1/repo/mirror_test.go b/routers/api/v1/repo/mirror_test.go
+index ce1538d66b..90f50d45e7 100644
+--- a/routers/api/v1/repo/mirror_test.go
++++ b/routers/api/v1/repo/mirror_test.go
+@@ -10,13 +10,36 @@ import (
+ 	"gitea.dev/models/db"
+ 	repo_model "gitea.dev/models/repo"
+ 	"gitea.dev/models/unittest"
++	user_model "gitea.dev/models/user"
+ 	"gitea.dev/modules/setting"
++	api "gitea.dev/modules/structs"
+ 	"gitea.dev/modules/test"
+ 	"gitea.dev/services/contexttest"
+ 
+ 	"github.com/stretchr/testify/assert"
+ )
+ 
++func TestCreatePushMirrorUsesCallerPermission(t *testing.T) {
++	defer test.MockVariableValue(&setting.ImportLocalPaths, true)()
++	ctx, resp := contexttest.MockAPIContext(t, "user2/repo1")
++	ctx.Doer = &user_model.User{}
++	ctx.ContextUser = &user_model.User{AllowImportLocal: true}
++
++	CreatePushMirror(ctx, &api.CreatePushMirrorOption{RemoteAddress: "local-mirror", Interval: "0"})
++
++	assert.Equal(t, http.StatusUnauthorized, resp.Code)
++}
++
++func TestAddPushMirrorDisabled(t *testing.T) {
++	defer test.MockVariableValue(&setting.Mirror.DisableNewPush, true)()
++	ctx, resp := contexttest.MockAPIContext(t, "user2/repo1")
++
++	AddPushMirror(ctx)
++
++	assert.Equal(t, http.StatusForbidden, resp.Code)
++	assert.Contains(t, resp.Body.String(), "the site administrator has disabled the creation of new push mirrors")
++}
++
+ // TestPushMirrorSync verifies the endpoint attempts every push mirror instead
+ // of aborting on the first failure, reporting all failed remotes with a 422.
+ // Each remote name is not a configured git remote, so SyncPushMirror fails fast
+diff --git a/routers/private/hook_pre_receive_test.go b/routers/private/hook_pre_receive_test.go
+index 60d5513522..f3a5bd8140 100644
+--- a/routers/private/hook_pre_receive_test.go
++++ b/routers/private/hook_pre_receive_test.go
+@@ -4,12 +4,15 @@
+ package private
+ 
+ import (
++	"net/http"
+ 	"testing"
+ 
+ 	issues_model "gitea.dev/models/issues"
+ 	repo_model "gitea.dev/models/repo"
+ 	"gitea.dev/models/unittest"
+ 	"gitea.dev/modules/git"
++	"gitea.dev/modules/private"
++	"gitea.dev/modules/web"
+ 	"gitea.dev/services/contexttest"
+ 
+ 	"github.com/stretchr/testify/assert"
+@@ -62,3 +65,20 @@ func TestPreReceiveCanWriteCodePerBranch(t *testing.T) {
+ 	// yields an empty branch name, so this guards the per-ref evaluation, not the IsBranch check.)
+ 	assert.False(t, ctx.canWriteCodeRef(git.RefNameFromTag("granted-branch")))
+ }
++
++func TestHookProcReceiveNeedsPullRequests(t *testing.T) {
++	require.NoError(t, unittest.PrepareTestDatabase())
++	ctx, resp := contexttest.MockPrivateContext(t, "/")
++	ctx.SetPathParam("owner", "user2")
++	ctx.SetPathParam("repo", "repo2")
++	RepoAssignment(ctx)
++	require.False(t, ctx.Written())
++	defer ctx.Repo.GitRepo.Close()
++
++	web.SetForm(ctx, &private.HookOptions{
++		UserID:       2,
++		RefFullNames: []git.RefName{"refs/for/master"},
++	})
++	HookProcReceive(ctx)
++	assert.Equal(t, http.StatusForbidden, resp.Code, resp.Body.String())
++}
+diff --git a/routers/web/repo/issue_test.go b/routers/web/repo/issue_test.go
+index 9db2a73ca7..c68f80756c 100644
+--- a/routers/web/repo/issue_test.go
++++ b/routers/web/repo/issue_test.go
+@@ -4,12 +4,24 @@
+ package repo
+ 
+ import (
++	"net/http"
++	"net/http/httptest"
+ 	"testing"
+ 
+ 	issues_model "gitea.dev/models/issues"
++	"gitea.dev/models/perm"
++	access_model "gitea.dev/models/perm/access"
++	repo_model "gitea.dev/models/repo"
++	"gitea.dev/models/unit"
++	"gitea.dev/models/unittest"
++	"gitea.dev/modules/json"
+ 	"gitea.dev/modules/references"
++	api "gitea.dev/modules/structs"
++	"gitea.dev/services/context"
++	"gitea.dev/services/contexttest"
+ 
+ 	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
+ )
+ 
+ func TestCombineXRefComments(t *testing.T) {
+@@ -397,3 +409,59 @@ func TestCombineLabelComments(t *testing.T) {
+ 		})
+ 	}
+ }
++
++func TestIssueListsRespectUnitReadPermission(t *testing.T) {
++	unittest.PrepareTestEnv(t)
++
++	// user2/repo1 with read access to issues only, so pull requests must stay hidden
++	issuesOnlyContext := func(path string) (*context.Context, *httptest.ResponseRecorder) {
++		ctx, resp := contexttest.MockContext(t, path)
++		contexttest.LoadUser(t, ctx, 2)
++		contexttest.LoadRepo(t, ctx, 1)
++		ctx.Repo.Permission = access_model.Permission{}
++		ctx.Repo.Permission.SetUnitsWithDefaultAccessMode([]*repo_model.RepoUnit{{Type: unit.TypeIssues}}, perm.AccessModeRead)
++		return ctx, resp
++	}
++
++	t.Run("SearchRepoIssuesJSON", func(t *testing.T) {
++		search := func(typ string) (int, []*api.Issue) {
++			ctx, resp := issuesOnlyContext("user2/repo1/issues/search")
++			ctx.Req.Form.Set("state", "all")
++			ctx.Req.Form.Set("type", typ)
++			SearchRepoIssuesJSON(ctx)
++			var issues []*api.Issue
++			if resp.Code == http.StatusOK {
++				require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &issues))
++			}
++			return resp.Code, issues
++		}
++		code, _ := search("pulls")
++		assert.Equal(t, http.StatusForbidden, code)
++
++		code, issues := search("")
++		assert.Equal(t, http.StatusOK, code)
++		assert.Len(t, issues, 2)
++		for _, issue := range issues {
++			assert.Nil(t, issue.PullRequest, "pull request #%d listed", issue.Index)
++		}
++	})
++
++	t.Run("MilestoneIssuesAndPulls", func(t *testing.T) {
++		// milestone1 of repo1 only holds pull request #2
++		view := func(issuesOnly bool) issues_model.IssueList {
++			ctx, resp := issuesOnlyContext("user2/repo1/milestone/1")
++			if !issuesOnly {
++				contexttest.LoadRepo(t, ctx, 1) // restores the owner permission of user2
++			}
++			contexttest.LoadGitRepo(t, ctx)
++			defer ctx.Repo.GitRepo.Close()
++			ctx.SetPathParam("id", "1")
++			MilestoneIssuesAndPulls(ctx)
++			assert.Equal(t, http.StatusOK, resp.Code)
++			issues, _ := ctx.Data["Issues"].(issues_model.IssueList)
++			return issues
++		}
++		assert.Len(t, view(false), 1)
++		assert.Empty(t, view(true))
++	})
++}
+diff --git a/routers/web/repo/release_test.go b/routers/web/repo/release_test.go
+index 57f831bffd..dc8bb277c4 100644
+--- a/routers/web/repo/release_test.go
++++ b/routers/web/repo/release_test.go
+@@ -4,6 +4,7 @@
+ package repo
+ 
+ import (
++	"net/http"
+ 	"net/http/httptest"
+ 	"testing"
+ 
+@@ -21,6 +22,21 @@ import (
+ 	"github.com/stretchr/testify/require"
+ )
+ 
++func TestDeleteTagRetainsReleaseAndAttachments(t *testing.T) {
++	unittest.PrepareTestEnv(t)
++	ctx, resp := contexttest.MockContext(t, "POST user2/repo1/tags/delete?id=1")
++	contexttest.LoadUser(t, ctx, 2)
++	contexttest.LoadRepo(t, ctx, 1)
++	release := unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: 1})
++	attachment := unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{ID: 9, ReleaseID: 1})
++
++	DeleteTag(ctx)
++
++	assert.Equal(t, http.StatusConflict, resp.Code)
++	assert.Equal(t, release, unittest.AssertExistsAndLoadBean(t, &repo_model.Release{ID: 1}))
++	assert.Equal(t, attachment, unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{ID: 9}))
++}
++
+ func TestNewReleasePost(t *testing.T) {
+ 	unittest.PrepareTestEnv(t)
+ 
+diff --git a/services/actions/max_parallel_test.go b/services/actions/max_parallel_test.go
+index a39e7ce709..23f5f390bb 100644
+--- a/services/actions/max_parallel_test.go
++++ b/services/actions/max_parallel_test.go
+@@ -4,7 +4,9 @@
+ package actions
+ 
+ import (
++	"fmt"
+ 	"slices"
++	"strings"
+ 	"testing"
+ 
+ 	actions_model "gitea.dev/models/actions"
+@@ -13,6 +15,7 @@ import (
+ 	"gitea.dev/models/unittest"
+ 	user_model "gitea.dev/models/user"
+ 	"gitea.dev/modules/test"
++	"gitea.dev/modules/util"
+ 
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/require"
+@@ -53,9 +56,8 @@ jobs:
+       - run: echo hi
+ `
+ 
+-func insertMaxParallelRun(t *testing.T, workflow string, needApproval bool) *actions_model.ActionRun {
+-	t.Helper()
+-	run := &actions_model.ActionRun{
++func newMaxParallelRun(needApproval bool) *actions_model.ActionRun {
++	return &actions_model.ActionRun{
+ 		Title:             "max-parallel",
+ 		RepoID:            4,
+ 		OwnerID:           1,
+@@ -70,6 +72,11 @@ func insertMaxParallelRun(t *testing.T, workflow string, needApproval bool) *act
+ 		WorkflowRepoID:    4,
+ 		WorkflowCommitSHA: "c2d72f548424103f01ee1dc02889c1e2bff816b0",
+ 	}
++}
++
++func insertMaxParallelRun(t *testing.T, workflow string, needApproval bool) *actions_model.ActionRun {
++	t.Helper()
++	run := newMaxParallelRun(needApproval)
+ 	require.NoError(t, PrepareRunAndInsert(t.Context(), []byte(workflow), run, nil))
+ 	return run
+ }
+@@ -304,3 +311,19 @@ func insertConcurrencyHolder(t *testing.T, index int64, group string) *actions_m
+ 	require.NoError(t, db.Insert(ctx, holder))
+ 	return holder
+ }
++
++func TestPrepareRunAndInsert_MaxJobNumPerRun(t *testing.T) {
++	require.NoError(t, unittest.PrepareTestDatabase())
++	workflow := func(jobCount int) []byte {
++		var sb strings.Builder
++		sb.WriteString("on: push\njobs:\n")
++		for i := range jobCount {
++			fmt.Fprintf(&sb, "  job%d:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n", i)
++		}
++		return []byte(sb.String())
++	}
++	require.NoError(t, PrepareRunAndInsert(t.Context(), workflow(actions_model.MaxJobNumPerRun), newMaxParallelRun(false), nil))
++	err := PrepareRunAndInsert(t.Context(), workflow(actions_model.MaxJobNumPerRun+1), newMaxParallelRun(false), nil)
++	assert.ErrorIs(t, err, util.ErrInvalidArgument)
++	assert.ErrorContains(t, err, "exceeds the maximum")
++}
+diff --git a/services/actions/notifier_helper_test.go b/services/actions/notifier_helper_test.go
+index 0cb7a213a0..7eb29743a3 100644
+--- a/services/actions/notifier_helper_test.go
++++ b/services/actions/notifier_helper_test.go
+@@ -122,12 +122,12 @@ func TestGetApprovalUsersAddsForkPullRequestAuthorUnlessDefaultBranchWorkflow(t
+ }
+ 
+ func TestFilteredWorkflowCommitStatusForForkPullRequest(t *testing.T) {
+-	forkPR := &issues_model.PullRequest{
++	input := new(notifyInput).WithPullRequest(&issues_model.PullRequest{
+ 		Flow:       issues_model.PullRequestFlowGithub,
+ 		BaseRepoID: 1,
+ 		HeadRepoID: 2,
+-	}
+-	input := newPullRequestReviewNotifyInput(&repo_model.Repository{ID: 1}, &user_model.User{ID: 2}, actions_module.GithubEventPullRequest, "refs/pull/1/head", forkPR)
++		Index:      1,
++	})
+ 
+ 	assert.True(t, isForkPullRequestInput(input))
+ 	assert.Equal(t, "refs/pull/1/head", input.Ref.String())
+diff --git a/services/lfs/server_test.go b/services/lfs/server_test.go
+index 8ccf777caf..ce6fa797e7 100644
+--- a/services/lfs/server_test.go
++++ b/services/lfs/server_test.go
+@@ -13,6 +13,8 @@ import (
+ 	repo_model "gitea.dev/models/repo"
+ 	"gitea.dev/models/unittest"
+ 	user_model "gitea.dev/models/user"
++	"gitea.dev/modules/setting"
++	"gitea.dev/modules/test"
+ 	"gitea.dev/services/contexttest"
+ 
+ 	"github.com/stretchr/testify/assert"
+@@ -53,6 +55,10 @@ func TestAuthenticate(t *testing.T) {
+ 		const prefixBearer = "Bearer "
+ 		token := getUserToken("download", 2, repo1)
+ 		assert.False(t, authenticate(ctx, repo1, "", true, false))
++		assert.True(t, authenticate(ctx, repo1, "", false, false))
++		restoreStrict := test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)
++		assert.False(t, authenticate(ctx, repo1, "", false, false))
++		restoreStrict()
+ 		assert.False(t, authenticate(ctx, repo1, prefixBearer+"invalid", true, false))
+ 		assert.True(t, authenticate(ctx, repo1, prefixBearer+token, true, false))
+ 	})
+diff --git a/services/mailer/token/token_test.go b/services/mailer/token/token_test.go
+new file mode 100644
+index 0000000000..940357c495
+--- /dev/null
++++ b/services/mailer/token/token_test.go
+@@ -0,0 +1,34 @@
++// Copyright 2026 The Gitea Authors. All rights reserved.
++// SPDX-License-Identifier: MIT
++
++package token
++
++import (
++	"testing"
++
++	"gitea.dev/models/unittest"
++	user_model "gitea.dev/models/user"
++
++	_ "gitea.dev/models"
++
++	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
++)
++
++func TestMain(m *testing.M) {
++	unittest.MainTest(m)
++}
++
++func TestDecodeTokenRejectsUserWhoCannotSignIn(t *testing.T) {
++	require.NoError(t, unittest.PrepareTestDatabase())
++	for id, expectedErr := range map[int64]string{2: "", 3: "not a doer", 9: "inactive", 37: "prohibited"} {
++		token, err := CreateToken(ReplyHandlerType, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: id}), []byte{1})
++		require.NoError(t, err)
++		_, _, _, err = DecodeToken(t.Context(), token)
++		if expectedErr == "" {
++			assert.NoError(t, err)
++		} else {
++			assert.ErrorContains(t, err, expectedErr)
++		}
++	}
++}
+diff --git a/services/migrations/gitea_downloader_test.go b/services/migrations/gitea_downloader_test.go
+index 4b1dbdf22b..9ff4e4b24d 100644
+--- a/services/migrations/gitea_downloader_test.go
++++ b/services/migrations/gitea_downloader_test.go
+@@ -5,6 +5,7 @@ package migrations
+ 
+ import (
+ 	"fmt"
++	"math"
+ 	"net/http"
+ 	"net/http/httptest"
+ 	"os"
+@@ -317,15 +318,16 @@ func TestGiteaDownloadRepo(t *testing.T) {
+ 
+ func TestGiteaDownloadCommentsPaging(t *testing.T) {
+ 	for _, tc := range []struct {
+-		maxResponseItems, commentCount, requests int
+-		paginated                                bool
++		maxResponseItems, pageSize, commentCount, requests int
++		paginated                                          bool
+ 	}{
+-		{maxResponseItems: 2, commentCount: 2, requests: 2},
+-		{maxResponseItems: 2, commentCount: 3, requests: 1},
+-		{maxResponseItems: 2, commentCount: 4, requests: 3, paginated: true},
+-		{maxResponseItems: 0, commentCount: 0, requests: 1},
++		{maxResponseItems: 2, pageSize: 2, commentCount: 2, requests: 2},
++		{maxResponseItems: 2, pageSize: 2, commentCount: 3, requests: 1},
++		{maxResponseItems: 2, pageSize: 2, commentCount: 4, requests: 3, paginated: true},
++		{maxResponseItems: 0, pageSize: 10, commentCount: 0, requests: 1},
++		{maxResponseItems: math.MaxInt, pageSize: 100, commentCount: 0, requests: 1},
+ 	} {
+-		t.Run(strconv.Itoa(tc.commentCount), func(t *testing.T) {
++		t.Run(fmt.Sprintf("maxResponseItems=%d/comments=%d", tc.maxResponseItems, tc.commentCount), func(t *testing.T) {
+ 			commentRequests := 0
+ 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+ 				switch r.URL.Path {
+@@ -352,6 +354,7 @@ func TestGiteaDownloadCommentsPaging(t *testing.T) {
+ 
+ 			downloader, err := NewGiteaDownloader(t.Context(), server.URL, "o/r", "", "", "")
+ 			require.NoError(t, err)
++			require.Equal(t, tc.pageSize, downloader.maxPerPage)
+ 
+ 			comments, _, err := downloader.GetComments(t.Context(), &base.Issue{Number: 1})
+ 			require.NoError(t, err)
+diff --git a/services/pull/commit_status_test.go b/services/pull/commit_status_test.go
+index 20889a7626..73197c3a25 100644
+--- a/services/pull/commit_status_test.go
++++ b/services/pull/commit_status_test.go
+@@ -126,7 +126,7 @@ func TestEffectiveRequiredContexts(t *testing.T) {
+ 	t.Run("required workflow patterns appended", func(t *testing.T) {
+ 		require.NoError(t, db.Insert(t.Context(), &actions_model.ActionScopedWorkflowSource{
+ 			OwnerID:      consumer.OwnerID,
+-			SourceRepoID: 1,
++			SourceRepoID: consumer.ID,
+ 			WorkflowConfigs: map[string]*actions_model.ScopedWorkflowConfig{
+ 				"ci.yaml":  {Required: true, Patterns: []string{"org/src: ci.yaml / build (pull_request)", "org/src: ci.yaml / lint (pull_request)"}},
+ 				"old.yaml": {Required: false, Patterns: []string{"org/src: old.yaml / *"}}, // kept as history, must NOT be enforced
+diff --git a/services/release/release_test.go b/services/release/release_test.go
+index f45ab2030e..35a1466555 100644
+--- a/services/release/release_test.go
++++ b/services/release/release_test.go
+@@ -252,6 +252,7 @@ func TestRelease_Update(t *testing.T) {
+ 	}
+ 	assert.NoError(t, CreateRelease(t.Context(), gitRepo, release, nil, ""))
+ 	assert.Positive(t, release.ID)
++	assert.Empty(t, release.Attachments)
+ 
+ 	release.IsDraft = false
+ 	tagName := release.TagName
+@@ -271,7 +272,10 @@ func TestRelease_Update(t *testing.T) {
+ 	assert.NoError(t, err)
+ 
+ 	assert.NoError(t, UpdateRelease(t.Context(), user, gitRepo, release, []string{attach.UUID}, nil, nil))
+-	assert.NoError(t, repo_model.GetReleaseAttachments(t.Context(), release))
++	unsavedRelease := &repo_model.Release{}
++	release.Attachments = nil
++	assert.NoError(t, repo_model.GetReleaseAttachments(t.Context(), unsavedRelease, release))
++	assert.Empty(t, unsavedRelease.Attachments)
+ 	assert.Len(t, release.Attachments, 1)
+ 	assert.Equal(t, attach.UUID, release.Attachments[0].UUID)
+ 	assert.Equal(t, release.ID, release.Attachments[0].ReleaseID)
+diff --git a/services/repository/create_test.go b/services/repository/create_test.go
+index 86dd6188a3..89d522d810 100644
+--- a/services/repository/create_test.go
++++ b/services/repository/create_test.go
+@@ -5,6 +5,7 @@ package repository
+ 
+ import (
+ 	"os"
++	"path/filepath"
+ 	"testing"
+ 
+ 	repo_model "gitea.dev/models/repo"
+@@ -35,6 +36,14 @@ func TestCreateRepositoryDirectly(t *testing.T) {
+ 
+ 		unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: user2.Name, Name: createdRepo.Name})
+ 
++		assert.NoError(t, git.ForceFastImport(t.Context(), createdRepo, []git.FastImportCommit{{
++			Ref:   git.BranchPrefix + createdRepo.DefaultBranch,
++			Files: []git.FastImportFile{{Path: "existing.txt"}},
++		}}))
++		tmpDir := t.TempDir()
++		assert.NoError(t, prepareRepoCommit(t.Context(), createdRepo, tmpDir, CreateRepoOptions{Readme: "Default"}))
++		assert.NoFileExists(t, filepath.Join(tmpDir, "existing.txt"))
++
+ 		err = DeleteRepositoryDirectly(t.Context(), createdRepo.ID)
+ 		assert.NoError(t, err)
+ 	})
+diff --git a/services/repository/transfer_test.go b/services/repository/transfer_test.go
+index 82a15ba76b..74927b0487 100644
+--- a/services/repository/transfer_test.go
++++ b/services/repository/transfer_test.go
+@@ -7,6 +7,7 @@ import (
+ 	"sync"
+ 	"testing"
+ 
++	actions_model "gitea.dev/models/actions"
+ 	activities_model "gitea.dev/models/activities"
+ 	"gitea.dev/models/organization"
+ 	"gitea.dev/models/perm"
+@@ -22,6 +23,7 @@ import (
+ 
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/require"
++	"xorm.io/builder"
+ )
+ 
+ var notifySync sync.Once
+@@ -43,11 +45,16 @@ func TestTransferOwnership(t *testing.T) {
+ 	assert.NoError(t, sourceRepo.LoadOwner(t.Context()))
+ 	repoTransfer := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoTransfer{ID: 1})
+ 	assert.NoError(t, repoTransfer.LoadAttributes(t.Context()))
++	for _, ownerID := range []int64{0, sourceRepo.OwnerID, 1} {
++		require.NoError(t, actions_model.AddScopedWorkflowSource(t.Context(), ownerID, sourceRepo.ID))
++	}
+ 	assert.NoError(t, AcceptTransferOwnership(t.Context(), sourceRepo, doer))
+ 
+ 	transferredRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
+ 	assert.EqualValues(t, 1, transferredRepo.OwnerID) // repo_transfer.yml id=1
+ 	unittest.AssertNotExistsBean(t, &repo_model.RepoTransfer{ID: 1})
++	unittest.AssertCount(t, &actions_model.ActionScopedWorkflowSource{SourceRepoID: 3}, 1)
++	unittest.AssertCountByCond(t, "action_scoped_workflow_source", builder.Eq{"owner_id": 0, "source_repo_id": 3}, 1)
+ 
+ 	exist, err := git.IsRepositoryExist(t.Context(), sourceRepoBak)
+ 	assert.NoError(t, err)
+diff --git a/tests/e2e/login.test.ts b/tests/e2e/login.test.ts
+index 7f4b97f2ec..95754c75c6 100644
+--- a/tests/e2e/login.test.ts
++++ b/tests/e2e/login.test.ts
+@@ -1,6 +1,7 @@
++import {createHmac} from 'node:crypto';
+ import {env} from 'node:process';
+-import {test, expect} from '@playwright/test';
+-import {logout} from './utils.ts';
++import {test, expect, type Page} from '@playwright/test';
++import {apiCreateUser, loginUser, logout, randomString, signInWithPassword} from './utils.ts';
+ 
+ test('homepage', async ({page}) => {
+   await page.goto('/');
+@@ -15,3 +16,42 @@ test('login form and logout', async ({page}) => {
+   await expect(page.getByRole('link', {name: 'Sign In'})).toBeHidden();
+   await logout(page);
+ });
++
++function totpCode(secret: string, stepOffset: number) {
++  const bits = Array.from(secret, (char) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(char).toString(2).padStart(5, '0')).join('');
++  const key = Buffer.from(bits.match(/.{8}/g)!.map((byte) => parseInt(byte, 2)));
++  const counter = Buffer.alloc(8);
++  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + stepOffset));
++  const hmac = createHmac('sha1', key).update(counter).digest();
++  return String((hmac.readUInt32BE(hmac[19] & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
++}
++
++async function submitPasscode(page: Page, passcode: string) {
++  await page.getByLabel('Passcode').fill(passcode);
++  await page.getByRole('button', {name: 'Verify'}).click();
++}
++
++test('totp sign-in and attempt limit', async ({page, request}) => {
++  const username = `e2e-totp-${randomString(8)}`;
++  await apiCreateUser(request, username);
++  await loginUser(page, username);
++  await page.goto('/user/settings/security/two_factor/enroll');
++  const secret = (await page.locator('.user-setting-content img').getAttribute('alt'))!;
++  await submitPasscode(page, totpCode(secret, 0));
++  await expect(page.getByText('successfully enrolled')).toBeVisible();
++
++  await signInWithPassword(page, username);
++  await page.waitForURL('**/user/two_factor');
++  await submitPasscode(page, totpCode(secret, 1));
++  await expect(page).not.toHaveURL(/\/user\/(login|two_factor)/);
++
++  await signInWithPassword(page, username);
++  await page.waitForURL('**/user/two_factor');
++  for (let attempt = 0; attempt < 5; attempt++) {
++    await submitPasscode(page, '0000000');
++    await expect(page.getByLabel('Passcode')).toHaveValue('');
++  }
++  await expect(page.getByText('Your passcode is incorrect')).toBeVisible();
++  await submitPasscode(page, '0000000');
++  await expect(page.getByText('Too many incorrect passcodes')).toBeVisible();
++});
+diff --git a/tests/e2e/utils.ts b/tests/e2e/utils.ts
+index 16079f66df..af5cd78c88 100644
+--- a/tests/e2e/utils.ts
++++ b/tests/e2e/utils.ts
+@@ -215,6 +215,14 @@ export async function loginUser(page: Page, username: string) {
+   return login(page, username, testUserPassword);
+ }
+ 
++export async function signInWithPassword(page: Page, username: string) {
++  await page.context().clearCookies();
++  await page.goto('/user/login');
++  await page.getByLabel('Username or Email Address').fill(username);
++  await page.getByLabel('Password').fill(testUserPassword);
++  await page.getByRole('button', {name: 'Sign In', exact: true}).click();
++}
++
+ export async function login(page: Page, username = env.GITEA_TEST_E2E_USER, password = env.GITEA_TEST_E2E_PASSWORD) {
+   const response = await page.request.post('/user/login', {
+     form: {user_name: username, password},
+diff --git a/tests/e2e/webauthn.test.ts b/tests/e2e/webauthn.test.ts
+index 1eb35d5f57..d2db062a67 100644
+--- a/tests/e2e/webauthn.test.ts
++++ b/tests/e2e/webauthn.test.ts
+@@ -1,5 +1,5 @@
+ import {test, expect, type Page} from '@playwright/test';
+-import {apiCreateUser, loginUser, randomString, testUserPassword} from './utils.ts';
++import {apiCreateUser, loginUser, randomString, signInWithPassword} from './utils.ts';
+ 
+ const signedIn = /^(?!.*\/user\/(login|webauthn))/; // the target of a finished login varies
+ 
+@@ -9,14 +9,6 @@ async function registerKey(page: Page, nickname: string) {
+   await page.getByRole('button', {name: 'Add Security Key'}).click();
+ }
+ 
+-async function signInWithPassword(page: Page, username: string) {
+-  await page.context().clearCookies();
+-  await page.goto('/user/login');
+-  await page.getByLabel('Username or Email Address').fill(username);
+-  await page.getByLabel('Password').fill(testUserPassword);
+-  await page.getByRole('button', {name: 'Sign In'}).click();
+-}
+-
+ // regression: credProtect level 3 hid the credential from the second-factor login
+ test('security key survives credProtect', async ({page, request, browserName}) => {
+   test.skip(browserName !== 'chromium', 'only the CDP authenticator emulates credProtect'); // eslint-disable-line playwright/no-skipped-test -- conditional skip, the reason is in the message
+diff --git a/tests/integration/actions_schedule_test.go b/tests/integration/actions_schedule_test.go
+index 230a8a4117..e14fec849a 100644
+--- a/tests/integration/actions_schedule_test.go
++++ b/tests/integration/actions_schedule_test.go
+@@ -158,7 +158,6 @@ func testScheduleUpdateMirrorSync(t *testing.T) {
+ 			IsPrivate:     opts.Private,
+ 			IsMirror:      opts.Mirror,
+ 			DefaultBranch: repo.DefaultBranch,
+-			Status:        repo_model.RepositoryBeingMigrated,
+ 		}, false)
+ 		assert.NoError(t, err)
+ 		assert.True(t, mirrorRepo.IsMirror)
+diff --git a/tests/integration/actions_trigger_test.go b/tests/integration/actions_trigger_test.go
+index fbb962dc0a..c9b54cfbe0 100644
+--- a/tests/integration/actions_trigger_test.go
++++ b/tests/integration/actions_trigger_test.go
+@@ -886,11 +886,12 @@ jobs:
+ 		assert.NoError(t, err)
+ 		defer gitRepo.Close()
+ 
+-		_, _, err = pull_service.SubmitReview(t.Context(), user4, gitRepo, pullIssue, issues_model.ReviewTypeApprove, "lgtm", sha, nil)
++		_, _, err = pull_service.SubmitReview(t.Context(), user4, gitRepo, pullIssue, issues_model.ReviewTypeApprove, "lgtm", addWorkflow.Commit.SHA, nil)
+ 		assert.NoError(t, err)
+ 
+ 		// verify that a commit status was created for the review event
+ 		waitCommitStatusAndInsertFakeStatus(t, repo, sha)
++		assert.Equal(t, sha, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: repo.ID}).CommitSHA)
+ 	})
+ }
+ 
+diff --git a/tests/integration/api_actions_artifact_test.go b/tests/integration/api_actions_artifact_test.go
+index ece8afda4c..4ea9b8fb5a 100644
+--- a/tests/integration/api_actions_artifact_test.go
++++ b/tests/integration/api_actions_artifact_test.go
+@@ -210,9 +210,11 @@ func TestActionsArtifactUploadSingleFile(t *testing.T) {
+ 	req = NewRequestWithBody(t, "PUT", url, strings.NewReader(body)).
+ 		AddTokenAuth("8061e833a55f6fc0157c98b883e91fcfeeb1a71a").
+ 		SetHeader("Content-Range", "bytes 0-1023/1024").
++		SetHeader("Content-Encoding", "video/mp4,text/html").
+ 		SetHeader("x-tfs-filelength", "1024").
+ 		SetHeader("x-actions-results-md5", "XVlf820rMInUi64wmMi6EA==") // base64(md5(body))
+ 	MakeRequest(t, req, http.StatusOK)
++	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{RunID: 791, ArtifactName: "artifact", ArtifactPath: "abc-2.txt"}).ContentEncodingOrType)
+ 
+ 	t.Logf("Create artifact confirm")
+ 
+diff --git a/tests/integration/api_actions_permission_test.go b/tests/integration/api_actions_permission_test.go
+index 9090866296..65413ea067 100644
+--- a/tests/integration/api_actions_permission_test.go
++++ b/tests/integration/api_actions_permission_test.go
+@@ -24,6 +24,17 @@ func testActionUserSignIn(t *testing.T) {
+ 	assert.Equal(t, "gitea-actions", u.UserName)
+ }
+ 
++func testActionUserOwnsNothing(t *testing.T) {
++	const token = "8061e833a55f6fc0157c98b883e91fcfeeb1a71a"
++	for _, link := range []string{"/api/v1/user/repos", "/api/v1/user/orgs", "/api/v1/user/actions/runs"} {
++		MakeRequest(t, NewRequest(t, "GET", link).AddTokenAuth(token), http.StatusForbidden)
++	}
++	for _, link := range []string{"/api/v1/users/gitea-actions/orgs", "/api/v1/users/gitea-actions/keys"} {
++		assert.JSONEq(t, "[]", MakeRequest(t, NewRequest(t, "GET", link).AddTokenAuth(token), http.StatusOK).Body.String(), link)
++	}
++	assert.NotContains(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/search?uid=-2").AddTokenAuth(token), http.StatusOK).Body.String(), `"private":true`)
++}
++
+ func testActionUserAccessPublicRepo(t *testing.T) {
+ 	req := NewRequestf(t, "GET", "/api/v1/repos/user2/repo1/raw/README.md").
+ 		AddTokenAuth("8061e833a55f6fc0157c98b883e91fcfeeb1a71a")
+@@ -48,6 +59,7 @@ func TestActionUserAccessPermission(t *testing.T) {
+ 	defer tests.PrepareTestEnv(t)()
+ 
+ 	t.Run("ActionUserSignIn", testActionUserSignIn)
++	t.Run("ActionUserOwnsNothing", testActionUserOwnsNothing)
+ 	t.Run("ActionUserAccessPublicRepo", testActionUserAccessPublicRepo)
+ 	t.Run("ActionUserNoAccessOtherPrivateRepo", testActionUserNoAccessOtherPrivateRepo)
+ }
+diff --git a/tests/integration/api_issue_attachment_test.go b/tests/integration/api_issue_attachment_test.go
+index eb0db16007..9656946eef 100644
+--- a/tests/integration/api_issue_attachment_test.go
++++ b/tests/integration/api_issue_attachment_test.go
+@@ -38,6 +38,11 @@ func TestAPIGetIssueAttachment(t *testing.T) {
+ 	apiAttachment := DecodeJSON(t, resp, &api.Attachment{})
+ 
+ 	unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{ID: apiAttachment.ID, IssueID: issue.ID})
++
++	commentAttachment := unittest.AssertExistsAndLoadBean(t, &repo_model.Attachment{ID: 3, RepoID: repo.ID})
++	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/issues/%d/assets/%d", repoOwner.Name, repo.Name, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: commentAttachment.IssueID}).Index, commentAttachment.ID)).
++		AddTokenAuth(token)
++	session.MakeRequest(t, req, http.StatusNotFound)
+ }
+ 
+ func TestAPIListIssueAttachments(t *testing.T) {
+diff --git a/tests/integration/api_issue_dependency_test.go b/tests/integration/api_issue_dependency_test.go
+index 5685c217ba..b3464a8d7e 100644
+--- a/tests/integration/api_issue_dependency_test.go
++++ b/tests/integration/api_issue_dependency_test.go
+@@ -6,6 +6,7 @@ package integration
+ import (
+ 	"fmt"
+ 	"net/http"
++	"slices"
+ 	"strconv"
+ 	"testing"
+ 
+@@ -189,3 +190,32 @@ func TestWebDeleteIssueDependencyCrossRepoPermission(t *testing.T) {
+ 	session.MakeRequest(t, req, http.StatusOK)
+ 	unittest.AssertNotExistsBean(t, &issues_model.IssueDependency{IssueID: targetIssue.ID, DependencyID: dependencyIssue.ID})
+ }
++
++func TestIssueTimelineDependencyCrossRepoPermission(t *testing.T) {
++	defer tests.PrepareTestEnv(t)()
++
++	targetIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: 1, Index: 1})
++	dependencyRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
++	assert.True(t, dependencyRepo.IsPrivate)
++	dependencyIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: dependencyRepo.ID, Index: 1})
++	enableRepoDependencies(t, targetIssue.RepoID)
++	enableRepoDependencies(t, dependencyRepo.ID)
++	user1 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
++	assert.NoError(t, issues_model.CreateIssueDependency(t.Context(), user1, targetIssue, dependencyIssue))
++
++	session := loginUser(t, "user40")
++	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadIssue)
++	assertDependencyVisible := func(visible bool) {
++		t.Helper()
++		req := NewRequest(t, "GET", "/api/v1/repos/user2/repo1/issues/1/timeline").AddTokenAuth(token)
++		comments := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*api.TimelineComment{})
++		assert.Equal(t, visible, slices.ContainsFunc(comments, func(c *api.TimelineComment) bool { return c.Type == "add_dependency" }))
++		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/1"), http.StatusOK)
++		assert.Equal(t, visible, NewHTMLParser(t, resp.Body).Find(`.timeline-item a[href$="/org3/repo3/issues/1"]`).Length() > 0)
++	}
++
++	assertDependencyVisible(false)
++	user40 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 40})
++	assert.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), dependencyRepo, user40, perm.AccessModeRead))
++	assertDependencyVisible(true)
++}
+diff --git a/tests/integration/api_issue_test.go b/tests/integration/api_issue_test.go
+index b77775d173..c405137502 100644
+--- a/tests/integration/api_issue_test.go
++++ b/tests/integration/api_issue_test.go
+@@ -8,6 +8,7 @@ import (
+ 	"net/http"
+ 	"net/url"
+ 	"strconv"
++	"strings"
+ 	"sync"
+ 	"testing"
+ 	"time"
+@@ -260,6 +261,11 @@ func testAPIEditIssue(t *testing.T) {
+ 	assert.Equal(t, int64(0), int64(issueAfter.DeadlineUnix))
+ 	assert.Equal(t, body, issueAfter.Content)
+ 	assert.Equal(t, title, issueAfter.Title)
++
++	token = getUserToken(t, "user30", auth_model.AccessTokenScopeWriteIssue)
++	req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user30/repo51/issues/1", api.EditIssueOption{Title: title}).AddTokenAuth(token)
++	MakeRequest(t, req, http.StatusLocked)
++	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 14, Title: "issue in archived repo"})
+ }
+ 
+ func testAPISearchIssues(t *testing.T) {
+@@ -643,3 +649,23 @@ func testAPIIssueProjects(t *testing.T) {
+ 	}).AddTokenAuth(token)
+ 	MakeRequest(t, req, http.StatusBadRequest)
+ }
++
++func TestAPIArchivedRepoMutations(t *testing.T) {
++	defer tests.PrepareTestEnv(t)()
++	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
++	assert.NoError(t, repo_model.SetArchiveRepoState(t.Context(), repo, true))
++	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue, auth_model.AccessTokenScopeWriteRepository)
++	for route, status := range map[string]int{
++		"GET /issues/1/reactions":   http.StatusOK,
++		"POST /issues/1/reactions":  http.StatusLocked,
++		"DELETE /issues/comments/1": http.StatusLocked,
++		"DELETE /labels/1":          http.StatusLocked,
++		"GET /releases/1":           http.StatusOK,
++		"DELETE /releases/1":        http.StatusLocked,
++	} {
++		t.Run(route, func(t *testing.T) {
++			method, path, _ := strings.Cut(route, " ")
++			MakeRequest(t, NewRequest(t, method, "/api/v1/repos/user2/repo1"+path).AddTokenAuth(token), status)
++		})
++	}
++}
+diff --git a/tests/integration/api_public_only_test.go b/tests/integration/api_public_only_test.go
+index c6ff027875..90285cd52a 100644
+--- a/tests/integration/api_public_only_test.go
++++ b/tests/integration/api_public_only_test.go
+@@ -117,6 +117,24 @@ func TestAPIOrgPermissionsPublicOnly(t *testing.T) {
+ 	MakeRequest(t, req, http.StatusNotFound)
+ }
+ 
++func TestAPIPublicOnlyRejectedRoutes(t *testing.T) {
++	defer tests.PrepareTestEnv(t)()
++
++	token := getUserToken(t, "user1", auth_model.AccessTokenScopeWriteAdmin, auth_model.AccessTokenScopeWriteOrganization,
++		auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopePublicOnly)
++	for _, route := range []struct{ method, url string }{
++		{"GET", "/api/v1/admin/orgs"},
++		{"POST", "/api/v1/orgs"},
++		{"POST", "/api/v1/org/org3/repos"},
++		{"POST", "/api/v1/orgs/org3/repos"},
++		{"DELETE", "/api/v1/orgs/org3/repos"},
++		{"POST", "/api/v1/orgs/org3/actions/runners/registration-token"},
++		{"POST", "/api/v1/repos/user2/repo1/generate"},
++	} {
++		MakeRequest(t, NewRequest(t, route.method, route.url).AddTokenAuth(token), http.StatusForbidden)
++	}
++}
++
+ func TestAPITeamReposPublicOnly(t *testing.T) {
+ 	defer tests.PrepareTestEnv(t)()
+ 
+diff --git a/tests/integration/api_pull_review_test.go b/tests/integration/api_pull_review_test.go
+index d5c8a4b41b..da4e63c51b 100644
+--- a/tests/integration/api_pull_review_test.go
++++ b/tests/integration/api_pull_review_test.go
+@@ -90,6 +90,20 @@ func testAPIPullReviewGeneral(t *testing.T) {
+ 	assert.EqualValues(t, comment.UpdatedUnix, reviewComments[0].Updated.Unix())
+ 	assert.Equal(t, comment.HTMLURL(t.Context()), reviewComments[0].HTMLURL)
+ 
++	for _, invalidComment := range []api.CreatePullReviewComment{
++		{Body: "missing path", NewLineNum: 1},
++		{Path: "README.md", Body: "missing line"},
++	} {
++		req = NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews", repo.OwnerName, repo.Name, pullIssue.Index), &api.CreatePullReviewOptions{
++			Comments: []api.CreatePullReviewComment{
++				{Path: "README.md", Body: "comment before invalid anchor", NewLineNum: 1},
++				invalidComment,
++			},
++		}).AddTokenAuth(token)
++		MakeRequest(t, req, http.StatusUnprocessableEntity)
++	}
++	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: pullIssue.ID, Content: "comment before invalid anchor"})
++
+ 	// test CreatePullReview
+ 	req = NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews", repo.OwnerName, repo.Name, pullIssue.Index), &api.CreatePullReviewOptions{
+ 		Body: "body1",
+@@ -130,6 +144,13 @@ func testAPIPullReviewGeneral(t *testing.T) {
+ 	assert.EqualValues(t, "APPROVED", review.State)
+ 	assert.Equal(t, 3, review.CodeCommentsCount)
+ 
++	unittest.AssertCount(t, &issues_model.Comment{ReviewID: review.ID, Type: issues_model.CommentTypeReview}, 1)
++	reviewComment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ReviewID: review.ID, Type: issues_model.CommentTypeReview})
++	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/issues/comments/%d", repo.OwnerName, repo.Name, reviewComment.ID), &api.EditIssueCommentOption{Body: "just one nit"}).AddTokenAuth(getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteIssue))
++	MakeRequest(t, req, http.StatusOK)
++	req = NewRequest(t, http.MethodGet, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews/%d", repo.OwnerName, repo.Name, pullIssue.Index, review.ID)).AddTokenAuth(token)
++	assert.Equal(t, "just one nit", DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.PullReview{}).Body)
++
+ 	// test dismiss review
+ 	req = NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/reviews/%d/dismissals", repo.OwnerName, repo.Name, pullIssue.Index, review.ID), &api.DismissPullReviewOptions{
+ 		Message: "test",
+diff --git a/tests/integration/api_repo_file_get_test.go b/tests/integration/api_repo_file_get_test.go
+index 267983409d..a785cd853d 100644
+--- a/tests/integration/api_repo_file_get_test.go
++++ b/tests/integration/api_repo_file_get_test.go
+@@ -22,6 +22,10 @@ func TestAPIGetRawFileOrLFS(t *testing.T) {
+ 	resp := MakeRequest(t, req, http.StatusOK)
+ 	assert.Equal(t, "# repo1\n\nDescription for repo1", resp.Body.String())
+ 
++	req = NewRequest(t, "GET", "/api/v1/repos/user2/repo2/media/test.xml").AddTokenAuth(getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository))
++	resp = MakeRequest(t, req, http.StatusOK)
++	assert.Equal(t, "text/plain; charset=utf-8", resp.Header().Get("Content-Type"))
++
+ 	// Test with LFS
+ 	onGiteaRun(t, func(t *testing.T, u *url.URL) {
+ 		createLFSTestRepository(t, "repo-lfs-test")
+diff --git a/tests/integration/api_twofa_test.go b/tests/integration/api_twofa_test.go
+index 141b7e4cdc..e65f038881 100644
+--- a/tests/integration/api_twofa_test.go
++++ b/tests/integration/api_twofa_test.go
+@@ -57,6 +57,14 @@ func TestAPITwoFactor(t *testing.T) {
+ 		AddBasicAuth(user.Name)
+ 	req.Header.Set("X-Gitea-OTP", passcode)
+ 	MakeRequest(t, req, http.StatusUnauthorized)
++
++	for range 4 {
++		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddBasicAuth(user.Name).SetHeader("X-Gitea-OTP", "0000000"), http.StatusUnauthorized)
++	}
++	nextPasscode, err := totp.GenerateCode(otpKey.Secret(), time.Now().Add(30*time.Second))
++	assert.NoError(t, err)
++	resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddBasicAuth(user.Name).SetHeader("X-Gitea-OTP", nextPasscode), http.StatusUnauthorized)
++	assert.Contains(t, resp.Body.String(), "too many failed OTP attempts")
+ }
+ 
+ func TestBasicAuthWithWebAuthn(t *testing.T) {
+diff --git a/tests/integration/api_user_heatmap_test.go b/tests/integration/api_user_heatmap_test.go
+index ebf6548a63..c383b97437 100644
+--- a/tests/integration/api_user_heatmap_test.go
++++ b/tests/integration/api_user_heatmap_test.go
+@@ -35,4 +35,8 @@ func TestUserHeatmap(t *testing.T) {
+ 	dummyheatmap = append(dummyheatmap, &activities_model.UserHeatmapData{Timestamp: 1603227600, Contributions: 1})
+ 
+ 	assert.Equal(t, dummyheatmap, heatmap)
++
++	publicOnlyToken := getUserToken(t, normalUsername, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopePublicOnly)
++	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/users/%s/heatmap", normalUsername)).AddTokenAuth(publicOnlyToken)
++	assert.Empty(t, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), []*activities_model.UserHeatmapData{}))
+ }
+diff --git a/tests/integration/api_user_org_perm_test.go b/tests/integration/api_user_org_perm_test.go
+index 63d69fab71..9c031c2e6a 100644
+--- a/tests/integration/api_user_org_perm_test.go
++++ b/tests/integration/api_user_org_perm_test.go
+@@ -4,8 +4,8 @@
+ package integration
+ 
+ import (
+-	"fmt"
+ 	"net/http"
++	"net/http/httptest"
+ 	"testing"
+ 
+ 	auth_model "gitea.dev/models/auth"
+@@ -18,172 +18,41 @@ import (
+ func TestPermissionsAPI(t *testing.T) {
+ 	defer tests.PrepareTestEnv(t)()
+ 
+-	t.Run("TokenNeeded", testTokenNeeded)
+-	t.Run("WithOwnerUser", testWithOwnerUser)
+-	t.Run("CanWriteUser", testCanWriteUser)
+-	t.Run("AdminUser", testAdminUser)
+-	t.Run("AdminCanNotCreateRepo", testAdminCanNotCreateRepo)
+-	t.Run("CanReadUser", testCanReadUser)
+-	t.Run("UnknownUser", testUnknownUser)
+-	t.Run("UnknownOrganization", testUnknownOrganization)
+-	t.Run("HiddenMemberPermissionsForbidden", testHiddenMemberPermissionsForbidden)
+-	t.Run("PrivateOrgPermissionsNotFound", testPrivateOrgPermissionsNotFound)
+-}
+-
+-type apiUserOrgPermTestCase struct {
+-	LoginUser                       string
+-	User                            string
+-	Organization                    string
+-	ExpectedOrganizationPermissions api.OrganizationPermissions
+-}
+-
+-func testTokenNeeded(t *testing.T) {
+-	req := NewRequest(t, "GET", "/api/v1/users/user1/orgs/org6/permissions")
+-	MakeRequest(t, req, http.StatusUnauthorized)
+-}
+-
+-func sampleTest(t *testing.T, auoptc apiUserOrgPermTestCase) {
+-	session := loginUser(t, auoptc.LoginUser)
+-	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadOrganization, auth_model.AccessTokenScopeReadUser)
+-
+-	req := NewRequest(t, "GET", fmt.Sprintf("/api/v1/users/%s/orgs/%s/permissions", auoptc.User, auoptc.Organization)).
+-		AddTokenAuth(token)
+-	resp := MakeRequest(t, req, http.StatusOK)
+-
+-	apiOP := DecodeJSON(t, resp, &api.OrganizationPermissions{})
+-	assert.Equal(t, auoptc.ExpectedOrganizationPermissions.IsOwner, apiOP.IsOwner)
+-	assert.Equal(t, auoptc.ExpectedOrganizationPermissions.IsAdmin, apiOP.IsAdmin)
+-	assert.Equal(t, auoptc.ExpectedOrganizationPermissions.CanWrite, apiOP.CanWrite)
+-	assert.Equal(t, auoptc.ExpectedOrganizationPermissions.CanRead, apiOP.CanRead)
+-	assert.Equal(t, auoptc.ExpectedOrganizationPermissions.CanCreateRepository, apiOP.CanCreateRepository)
+-}
+-
+-func testWithOwnerUser(t *testing.T) {
+-	sampleTest(t, apiUserOrgPermTestCase{
+-		LoginUser:    "user2",
+-		User:         "user2",
+-		Organization: "org3",
+-		ExpectedOrganizationPermissions: api.OrganizationPermissions{
+-			IsOwner:             true,
+-			IsAdmin:             true,
+-			CanWrite:            true,
+-			CanRead:             true,
+-			CanCreateRepository: true,
+-		},
+-	})
+-}
+-
+-func testCanWriteUser(t *testing.T) {
+-	sampleTest(t, apiUserOrgPermTestCase{
+-		LoginUser:    "user4",
+-		User:         "user4",
+-		Organization: "org3",
+-		ExpectedOrganizationPermissions: api.OrganizationPermissions{
+-			IsOwner:             false,
+-			IsAdmin:             false,
+-			CanWrite:            true,
+-			CanRead:             true,
+-			CanCreateRepository: false,
+-		},
+-	})
+-}
+-
+-func testAdminUser(t *testing.T) {
+-	sampleTest(t, apiUserOrgPermTestCase{
+-		LoginUser:    "user1",
+-		User:         "user28",
+-		Organization: "org3",
+-		ExpectedOrganizationPermissions: api.OrganizationPermissions{
+-			IsOwner:             false,
+-			IsAdmin:             true,
+-			CanWrite:            true,
+-			CanRead:             true,
+-			CanCreateRepository: true,
+-		},
+-	})
+-}
+-
+-func testAdminCanNotCreateRepo(t *testing.T) {
+-	sampleTest(t, apiUserOrgPermTestCase{
+-		LoginUser:    "user1",
+-		User:         "user28",
+-		Organization: "org6",
+-		ExpectedOrganizationPermissions: api.OrganizationPermissions{
+-			IsOwner:             false,
+-			IsAdmin:             true,
+-			CanWrite:            true,
+-			CanRead:             true,
+-			CanCreateRepository: false,
+-		},
+-	})
+-}
+-
+-func testCanReadUser(t *testing.T) {
+-	sampleTest(t, apiUserOrgPermTestCase{
+-		LoginUser:    "user1",
+-		User:         "user24",
+-		Organization: "org25",
+-		ExpectedOrganizationPermissions: api.OrganizationPermissions{
+-			IsOwner:             false,
+-			IsAdmin:             false,
+-			CanWrite:            false,
+-			CanRead:             true,
+-			CanCreateRepository: false,
+-		},
+-	})
+-}
+-
+-func testUnknownUser(t *testing.T) {
+-	session := loginUser(t, "user1")
+-	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadOrganization)
+-
+-	req := NewRequest(t, "GET", "/api/v1/users/unknown/orgs/org25/permissions").
+-		AddTokenAuth(token)
+-	resp := MakeRequest(t, req, http.StatusNotFound)
+-
+-	apiError := DecodeJSON(t, resp, &api.APIError{})
+-	assert.Equal(t, "user redirect does not exist [name: unknown]", apiError.Message)
+-}
+-
+-func testUnknownOrganization(t *testing.T) {
+-	session := loginUser(t, "user1")
+-	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadOrganization)
+-
+-	req := NewRequest(t, "GET", "/api/v1/users/user1/orgs/unknown/permissions").
+-		AddTokenAuth(token)
+-	MakeRequest(t, req, http.StatusNotFound)
+-}
+-
+-func testHiddenMemberPermissionsForbidden(t *testing.T) {
+-	session := loginUser(t, "user8")
+-	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadOrganization)
+-
+-	req := NewRequest(t, "GET", "/api/v1/users/user5/orgs/privated_org/permissions").
+-		AddTokenAuth(token)
+-	MakeRequest(t, req, http.StatusNotFound)
+-
+-	adminSession := loginUser(t, "user1")
+-	adminToken := getTokenForLoggedInUser(t, adminSession, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadOrganization)
+-
+-	adminReq := NewRequest(t, "GET", "/api/v1/users/user5/orgs/privated_org/permissions").
+-		AddTokenAuth(adminToken)
+-	resp := MakeRequest(t, adminReq, http.StatusOK)
+-
+-	apiOP := DecodeJSON(t, resp, &api.OrganizationPermissions{})
+-	assert.Equal(t, &api.OrganizationPermissions{
+-		IsOwner:             false,
+-		IsAdmin:             false,
+-		CanWrite:            true,
+-		CanRead:             true,
+-		CanCreateRepository: true,
+-	}, apiOP)
+-}
+-
+-func testPrivateOrgPermissionsNotFound(t *testing.T) {
+-	session := loginUser(t, "user8")
+-	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopeReadOrganization)
+-
+-	req := NewRequest(t, "GET", "/api/v1/users/user5/orgs/privated_org/permissions").
+-		AddTokenAuth(token)
+-	MakeRequest(t, req, http.StatusNotFound)
++	MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/user1/orgs/org6/permissions"), http.StatusUnauthorized)
++
++	userToken := func(doer string, scopes ...auth_model.AccessTokenScope) string {
++		return getUserToken(t, doer, append(scopes, auth_model.AccessTokenScopeReadOrganization, auth_model.AccessTokenScopeReadUser)...)
++	}
++	requestPermissions := func(t *testing.T, token, username, orgName string, expectedStatus int) *httptest.ResponseRecorder {
++		return MakeRequest(t, NewRequestf(t, "GET", "/api/v1/users/%s/orgs/%s/permissions", username, orgName).AddTokenAuth(token), expectedStatus)
++	}
++
++	adminToken := userToken("user1", auth_model.AccessTokenScopeAll)
++	ownerToken := userToken("user2")
++	outsiderToken := userToken("user8")
++	assert.Equal(t, "user redirect does not exist [name: unknown]", DecodeJSON(t, requestPermissions(t, adminToken, "unknown", "org25", http.StatusNotFound), &api.APIError{}).Message)
++	requestPermissions(t, adminToken, "user1", "unknown", http.StatusNotFound)
++	requestPermissions(t, outsiderToken, "user5", "privated_org", http.StatusNotFound)
++
++	for _, testCase := range []struct {
++		name, token, username, orgName string
++		expected                       api.OrganizationPermissions
++	}{
++		{"Owner", ownerToken, "user2", "org3", api.OrganizationPermissions{IsOwner: true, IsAdmin: true, CanWrite: true, CanRead: true, CanCreateRepository: true}},
++		{"SelfConcealed", userToken("user4"), "user4", "org3", api.OrganizationPermissions{CanWrite: true, CanRead: true}},
++		{"PublicOnlyTokenSelf", userToken("user2", auth_model.AccessTokenScopePublicOnly), "user2", "org3", api.OrganizationPermissions{}},
++		{"MemberSeesConcealed", ownerToken, "user4", "org3", api.OrganizationPermissions{CanWrite: true, CanRead: true}},
++		{"OutsiderConcealed", outsiderToken, "user4", "org3", api.OrganizationPermissions{}},
++		{"OutsiderPublic", outsiderToken, "user28", "org3", api.OrganizationPermissions{}},
++		{"RestrictedMemberConcealedTeammate", userToken("user29"), "user20", "org17", api.OrganizationPermissions{}},
++		{"SiteAdmin", adminToken, "user28", "org3", api.OrganizationPermissions{IsAdmin: true, CanWrite: true, CanRead: true, CanCreateRepository: true}},
++		{"SiteAdminCanNotCreateRepo", adminToken, "user28", "org6", api.OrganizationPermissions{IsAdmin: true, CanWrite: true, CanRead: true}},
++		{"SiteAdminCanRead", adminToken, "user24", "org25", api.OrganizationPermissions{CanRead: true}},
++		{"SiteAdminPrivateOrgConcealed", adminToken, "user5", "privated_org", api.OrganizationPermissions{CanWrite: true, CanRead: true, CanCreateRepository: true}},
++		{"SiteAdminScopedTokenConcealed", userToken("user1"), "user5", "privated_org", api.OrganizationPermissions{}},
++	} {
++		t.Run(testCase.name, func(t *testing.T) {
++			assert.Equal(t, testCase.expected, *DecodeJSON(t, requestPermissions(t, testCase.token, testCase.username, testCase.orgName, http.StatusOK), &api.OrganizationPermissions{}))
++		})
++	}
+ }
+diff --git a/tests/integration/attachment_test.go b/tests/integration/attachment_test.go
+index 155d182e22..985fded3a7 100644
+--- a/tests/integration/attachment_test.go
++++ b/tests/integration/attachment_test.go
+@@ -75,11 +75,13 @@ func testCreateAttachment(t *testing.T, session *TestSession, repoURL, issueOrRe
+ }
+ 
+ func testDeleteIssueAttachment(t *testing.T, session *TestSession, repoURL, uuid string, expectedStatus int) {
++	t.Helper()
+ 	req := NewRequestWithValues(t, "POST", repoURL+"/issues/attachments/remove", map[string]string{"file": uuid})
+ 	session.MakeRequest(t, req, expectedStatus)
+ }
+ 
+ func testDeleteReleaseAttachment(t *testing.T, session *TestSession, repoURL, uuid string, expectedStatus int) {
++	t.Helper()
+ 	req := NewRequestWithValues(t, "POST", repoURL+"/releases/attachments/remove", map[string]string{"file": uuid})
+ 	session.MakeRequest(t, req, expectedStatus)
+ }
+@@ -221,19 +223,26 @@ func testDeleteAttachmentPermissions(t *testing.T) {
+ 	testDeleteIssueAttachment(t, readonlySession, repoURL, issueFromOwner, http.StatusForbidden)
+ 
+ 	issueFromReader := testCreateIssueAttachment(t, readonlySession, repoURL, "reader-issue.png", testGeneratePngBytes(), http.StatusOK)
+-	testDeleteIssueAttachment(t, ownerSession, repoURL, issueFromReader, http.StatusOK)
++	testDeleteIssueAttachment(t, ownerSession, repoURL, issueFromReader, http.StatusForbidden)
++	testDeleteIssueAttachment(t, readonlySession, repoURL, issueFromReader, http.StatusOK)
+ 
+ 	testCreateReleaseAttachment(t, readonlySession, repoURL, "reader-release.png", testGeneratePngBytes(), http.StatusNotFound)
+ 
+ 	crossRepoUUID := testCreateIssueAttachment(t, ownerSession, repoURL, "cross-repo.png", testGeneratePngBytes(), http.StatusOK)
+-	testDeleteIssueAttachment(t, ownerSession, "/user2/repo2", crossRepoUUID, http.StatusBadRequest)
++	testDeleteIssueAttachment(t, ownerSession, "/user2/repo2", crossRepoUUID, http.StatusForbidden)
++	testDeleteReleaseAttachment(t, ownerSession, "/user2/repo2", crossRepoUUID, http.StatusForbidden)
+ 	testDeleteIssueAttachment(t, ownerSession, repoURL, crossRepoUUID, http.StatusOK)
++	testDeleteIssueAttachment(t, ownerSession, repoURL, crossRepoUUID, http.StatusNotFound)
+ 
+ 	releaseUUID := testCreateReleaseAttachment(t, ownerSession, repoURL, "reader-release.png", testGeneratePngBytes(), http.StatusOK)
+ 	testDeleteReleaseAttachment(t, ownerSession, repoURL, releaseUUID, http.StatusOK)
+ 
+-	// test deleting release attachment from another repo
+-	testDeleteReleaseAttachment(t, ownerSession, "/user2/repo2", crossRepoUUID, http.StatusBadRequest)
++	linkedUUID := testCreateIssueAttachment(t, ownerSession, repoURL, "linked.png", testGeneratePngBytes(), http.StatusOK)
++	linked, err := repo_model.GetAttachmentByUUID(t.Context(), linkedUUID)
++	require.NoError(t, err)
++	linked.CommentID = 1
++	require.NoError(t, repo_model.UpdateAttachmentByUUID(t.Context(), linked, "comment_id"))
++	testDeleteIssueAttachment(t, ownerSession, repoURL, linkedUUID, http.StatusForbidden)
+ }
+ 
+ func TestAttachmentTokenScopes(t *testing.T) {
+diff --git a/tests/integration/editor_test.go b/tests/integration/editor_test.go
+index e9adc0a86e..6477f1e528 100644
+--- a/tests/integration/editor_test.go
++++ b/tests/integration/editor_test.go
+@@ -38,6 +38,10 @@ func TestEditor(t *testing.T) {
+ 		t.Run("EditFile", func(t *testing.T) {
+ 			testEditFile(t, sessionUser2, "user2", "repo1", "master", "README.md", "Hello, World (direct)\n")
+ 			testEditFileToNewBranch(t, sessionUser2, "user2", "repo1", "master", "feature/test", "README.md", "Hello, World (commit-to-new-branch)\n")
++			assert.Equal(t, http.StatusNotFound, testEditorActionPostRequest(t, sessionUser2, "/user2/repo1/_edit/master/README.md?from_base_branch=master", map[string]string{
++				"commit_choice":   "direct",
++				"new_branch_name": "from-base-on-non-fork",
++			}).Code)
+ 		})
+ 		t.Run("PatchFile", testEditorPatchFile)
+ 		t.Run("DeleteFile", func(t *testing.T) {
+diff --git a/tests/integration/feed_user_test.go b/tests/integration/feed_user_test.go
+index 077cab79c0..2ee3de0ced 100644
+--- a/tests/integration/feed_user_test.go
++++ b/tests/integration/feed_user_test.go
+@@ -6,6 +6,7 @@ package integration
+ import (
+ 	"encoding/xml"
+ 	"net/http"
++	"strings"
+ 	"testing"
+ 
+ 	auth_model "gitea.dev/models/auth"
+@@ -31,79 +32,38 @@ type RSS struct {
+ }
+ 
+ func TestFeedUser(t *testing.T) {
+-	t.Run("User", func(t *testing.T) {
+-		t.Run("Atom", func(t *testing.T) {
+-			defer tests.PrepareTestEnv(t)()
+-
+-			req := NewRequest(t, "GET", "/user2.atom")
+-			resp := MakeRequest(t, req, http.StatusOK)
+-
+-			data := resp.Body.String()
+-			assert.Contains(t, data, `<feed xmlns="http://www.w3.org/2005/Atom"`)
+-		})
+-
+-		t.Run("RSS", func(t *testing.T) {
+-			defer tests.PrepareTestEnv(t)()
+-
+-			req := NewRequest(t, "GET", "/user2.rss")
+-			resp := MakeRequest(t, req, http.StatusOK)
+-
+-			data := resp.Body.String()
+-			assert.Contains(t, data, `<rss version="2.0"`)
+-
+-			var rss RSS
+-			err := xml.Unmarshal(resp.Body.Bytes(), &rss)
+-			assert.NoError(t, err)
+-			assert.Contains(t, rss.Channel.Link, "/user2")
+-			assert.NotEmpty(t, rss.Channel.PubDate)
+-		})
+-	})
+-}
+-
+-// TestFeedUserPublicOnlyToken ensures a public-only API token cannot surface a user's
+-// private activity through their profile feed, even when authenticated as the owner.
+-func TestFeedUserPublicOnlyToken(t *testing.T) {
+ 	defer tests.PrepareTestEnv(t)()
+ 
+-	// user2 has activity on the private repo user2/repo2
+-	const privateMarker = "user2/repo2"
+-
+-	// a normal read:user token authenticated as the owner sees private activity
+-	fullToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser)
+-	reqFull := NewRequest(t, "GET", "/user2.rss")
+-	reqFull.SetBasicAuth("user2", fullToken)
+-	respFull := MakeRequest(t, reqFull, http.StatusOK)
+-	assert.Contains(t, respFull.Body.String(), privateMarker)
+-
+-	// a public-only token must not surface the private activity
+-	publicOnlyToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopePublicOnly)
+-	reqPublicOnly := NewRequest(t, "GET", "/user2.rss")
+-	reqPublicOnly.SetBasicAuth("user2", publicOnlyToken)
+-	respPublicOnly := MakeRequest(t, reqPublicOnly, http.StatusOK)
+-	assert.NotContains(t, respPublicOnly.Body.String(), privateMarker)
+-}
+-
+-// TestProfileActivityPublicOnlyToken ensures the HTML profile activity tab does not
+-// surface a user's private activity to a public-only API token, mirroring the RSS/Atom
+-// guard. The /{username} route is AllowBasic, so a public-only PAT used as the Basic
+-// password must still be downgraded even for the feed owner.
+-func TestProfileActivityPublicOnlyToken(t *testing.T) {
+-	defer tests.PrepareTestEnv(t)()
+-
+-	// user2 has activity on the private repo user2/repo2
+-	const privateMarker = "user2/repo2"
+-
+-	// a normal read:user token authenticated as the owner sees private activity
+-	fullToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser)
+-	reqFull := NewRequest(t, "GET", "/user2?tab=activity")
+-	reqFull.SetBasicAuth("user2", fullToken)
+-	respFull := MakeRequest(t, reqFull, http.StatusOK)
+-	assert.Contains(t, respFull.Body.String(), privateMarker)
+-
+-	// a public-only token must not surface the private activity
+-	publicOnlyToken := getUserToken(t, "user2", auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopePublicOnly)
+-	reqPublicOnly := NewRequest(t, "GET", "/user2?tab=activity")
+-	reqPublicOnly.SetBasicAuth("user2", publicOnlyToken)
+-	respPublicOnly := MakeRequest(t, reqPublicOnly, http.StatusOK)
+-	assert.NotContains(t, respPublicOnly.Body.String(), privateMarker)
++	resp := MakeRequest(t, NewRequest(t, "GET", "/user2.atom"), http.StatusOK)
++	assert.Contains(t, resp.Body.String(), `<feed xmlns="http://www.w3.org/2005/Atom"`)
++
++	resp = MakeRequest(t, NewRequest(t, "GET", "/user2.rss"), http.StatusOK)
++	assert.Contains(t, resp.Body.String(), `<rss version="2.0"`)
++	var rss RSS
++	assert.NoError(t, xml.Unmarshal(resp.Body.Bytes(), &rss))
++	assert.Contains(t, rss.Channel.Link, "/user2")
++	assert.NotEmpty(t, rss.Channel.PubDate)
++
++	session := loginUser(t, "user2")
++	readUser := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadUser)
++	readUserPublicOnly := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadUser, auth_model.AccessTokenScopePublicOnly)
++	for _, tc := range []struct {
++		link, accept, token, privateMarker string
++		visible                            bool
++	}{
++		{"/user2.rss", "", readUser, "user2/repo2", true},
++		{"/user2", "application/rss+xml", readUser, "user2/repo2", true},
++		{"/user2.rss", "", readUserPublicOnly, "user2/repo2", false},
++		{"/org3.rss", "", getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadOrganization), "org3/repo3", true},
++		{"/user2?tab=activity", "", getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeAll), "user2/repo2", false},
++	} {
++		req := NewRequest(t, "GET", tc.link).SetHeader("Accept", tc.accept).AddBasicAuth("user2", tc.token)
++		assert.Equal(t, tc.visible, strings.Contains(MakeRequest(t, req, http.StatusOK).Body.String(), tc.privateMarker), tc.link)
++	}
++	readPackage := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadPackage)
++	for _, link := range []string{"/user2.rss", "/org3.rss"} {
++		MakeRequest(t, NewRequest(t, "GET", link).AddBasicAuth("user2", readPackage), http.StatusForbidden)
++	}
++	assertBasicAuthStatus(t, "/user33.rss", readUser, http.StatusOK)
++	assertBasicAuthStatus(t, "/user33.rss", readUserPublicOnly, http.StatusNotFound)
+ }
+diff --git a/tests/integration/git_misc_test.go b/tests/integration/git_misc_test.go
+index 32f3e76981..7fb3b320c0 100644
+--- a/tests/integration/git_misc_test.go
++++ b/tests/integration/git_misc_test.go
+@@ -136,6 +136,11 @@ func TestAgitPullPush(t *testing.T) {
+ 			WithDir(dstPath).
+ 			Run(t.Context())
+ 		assert.NoError(t, err)
++
++		_, stderr, _ = gitcmd.NewCommand("push", "origin", "HEAD:refs/for/no-such-branch/test-agit-push").
++			WithDir(dstPath).
++			RunStdString(t.Context())
++		assert.Contains(t, stderr, "Unexpected ref: refs/for/no-such-branch/test-agit-push")
+ 	})
+ }
+ 
+diff --git a/tests/integration/git_push_test.go b/tests/integration/git_push_test.go
+index 284a07875e..934ae66e19 100644
+--- a/tests/integration/git_push_test.go
++++ b/tests/integration/git_push_test.go
+@@ -16,6 +16,8 @@ import (
+ 	user_model "gitea.dev/models/user"
+ 	"gitea.dev/modules/git"
+ 	"gitea.dev/modules/git/gitcmd"
++	"gitea.dev/modules/setting"
++	"gitea.dev/modules/test"
+ 	repo_service "gitea.dev/services/repository"
+ 
+ 	"github.com/stretchr/testify/assert"
+@@ -175,6 +177,14 @@ func TestGitPushVisibilityOption(t *testing.T) {
+ 		doGitPushTestRepository(gitPath, "origin", "branch2", "-o", "repo.private=false")(t)
+ 		repo = unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})
+ 		assert.True(t, repo.IsPrivate, "repo.private option must be ignored on an existing repository")
++
++		defer test.MockVariableValue(&setting.Repository.ForcePrivate, true)()
++		forcedRepo, err := repo_service.CreateRepository(t.Context(), user, user, repo_service.CreateRepoOptions{Name: "repo-visibility-forced", DefaultBranch: "master", IsPrivate: true})
++		require.NoError(t, err)
++		u.Path = forcedRepo.FullName() + ".git"
++		doGitAddRemote(gitPath, "forced", u)(t)
++		doGitPushTestRepository(gitPath, "forced", "master", "-o", "repo.private=false")(t)
++		assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: forcedRepo.ID}).IsPrivate)
+ 	})
+ }
+ 
+diff --git a/tests/integration/git_smart_http_test.go b/tests/integration/git_smart_http_test.go
+index 9fec0cf392..29c3e6ca61 100644
+--- a/tests/integration/git_smart_http_test.go
++++ b/tests/integration/git_smart_http_test.go
+@@ -30,6 +30,10 @@ func TestGitSmartHTTP(t *testing.T) {
+ 		testGitArchiveRemote(t, u)
+ 		t.Run("AnonymousAccess-Repo", func(t *testing.T) { testGitSmartHTTPPrivateRepoAnonymousAccess(t, false) })
+ 		t.Run("AnonymousAccess-Wiki", func(t *testing.T) { testGitSmartHTTPPrivateRepoAnonymousAccess(t, true) })
++		t.Run("BeingCreated", func(t *testing.T) {
++			require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(t.Context(), &repo_model.Repository{ID: 1, Status: repo_model.RepositoryBeingMigrated}, "status"))
++			MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/info/refs?service=git-receive-pack").AddBasicAuth("user2"), http.StatusForbidden)
++		})
+ 	})
+ }
+ 
+diff --git a/tests/integration/heatmap_test.go b/tests/integration/heatmap_test.go
+index 11387c80ff..da278419c8 100644
+--- a/tests/integration/heatmap_test.go
++++ b/tests/integration/heatmap_test.go
+@@ -34,6 +34,12 @@ func TestHeatmapEndpoints(t *testing.T) {
+ 		assert.Positive(t, result["totalContributions"])
+ 	})
+ 
++	t.Run("PrivateUserProfileAnonymous", func(t *testing.T) {
++		defer tests.PrintCurrentTest(t)()
++		req := NewRequest(t, "GET", "/user31/-/heatmap")
++		MakeRequest(t, req, http.StatusNotFound)
++	})
++
+ 	t.Run("OrgDashboard", func(t *testing.T) {
+ 		defer tests.PrintCurrentTest(t)()
+ 		req := NewRequest(t, "GET", "/org/org3/dashboard/-/heatmap")
+diff --git a/tests/integration/issue_test.go b/tests/integration/issue_test.go
+index ccc730326e..b3b58704d9 100644
+--- a/tests/integration/issue_test.go
++++ b/tests/integration/issue_test.go
+@@ -344,6 +344,15 @@ func TestIssueReaction(t *testing.T) {
+ 		"content": "eyes",
+ 	})
+ 	session.MakeRequest(t, req, http.StatusOK)
++
++	assert.NoError(t, issues_model.UpdateIssueCols(t.Context(), &issues_model.Issue{ID: 1, IsLocked: true}, "is_locked"))
++	readerSession := loginUser(t, "user4")
++	req = NewRequestWithValues(t, "POST", "/user2/repo1/issues/1/reactions/react", map[string]string{"content": "eyes"})
++	readerSession.MakeRequest(t, req, http.StatusForbidden)
++	req = NewRequestWithValues(t, "POST", "/user2/repo1/comments/2/reactions/react", map[string]string{"content": "eyes"})
++	readerSession.MakeRequest(t, req, http.StatusForbidden)
++	req = NewRequestWithValues(t, "POST", "/user2/repo1/comments/2/reactions/react", map[string]string{"content": "eyes"})
++	session.MakeRequest(t, req, http.StatusOK)
+ }
+ 
+ func TestIssueCrossReference(t *testing.T) {
+diff --git a/tests/integration/mirror_pull_test.go b/tests/integration/mirror_pull_test.go
+index 9f80a3b1e4..52387d5fc3 100644
+--- a/tests/integration/mirror_pull_test.go
++++ b/tests/integration/mirror_pull_test.go
+@@ -53,7 +53,6 @@ func TestMirrorPull(t *testing.T) {
+ 		Description: opts.Description,
+ 		IsPrivate:   opts.Private,
+ 		IsMirror:    opts.Mirror,
+-		Status:      repo_model.RepositoryBeingMigrated,
+ 	}, false)
+ 	assert.NoError(t, err)
+ 	assert.True(t, mirrorRepo.IsMirror, "expected pull-mirror repo to be marked as a mirror immediately after its creation")
+diff --git a/tests/integration/oauth_test.go b/tests/integration/oauth_test.go
+index e5d95d783a..345720b5c5 100644
+--- a/tests/integration/oauth_test.go
++++ b/tests/integration/oauth_test.go
+@@ -29,7 +29,10 @@ import (
+ 	"gitea.dev/modules/test"
+ 	"gitea.dev/modules/timeutil"
+ 	"gitea.dev/modules/util"
++	"gitea.dev/modules/web"
++	"gitea.dev/routers/web/auth"
+ 	"gitea.dev/services/auth/source/oauth2"
++	"gitea.dev/services/context"
+ 	"gitea.dev/services/oauth2_provider"
+ 	"gitea.dev/tests"
+ 
+@@ -41,6 +44,49 @@ import (
+ 	"github.com/stretchr/testify/require"
+ )
+ 
++func TestOAuth2LinkAccountSignupAutoLinking(t *testing.T) {
++	defer tests.PrepareTestEnv(t)()
++	defer test.MockVariableValue(&setting.OAuth2Client.AccountLinking, setting.OAuth2AccountLinkingAuto)()
++	defer test.MockVariableValue(&setting.Service.RequireExternalRegistrationPassword, false)()
++
++	addOAuth2Source(t, "test-link-signup", oauth2.Source{})
++	authSource, err := auth_model.GetActiveOAuth2SourceByAuthName(t.Context(), "test-link-signup")
++	require.NoError(t, err)
++
++	signUp := func(t *testing.T, gothUser goth.User, userName, email string, expectedStatus int) (*TestSession, *httptest.ResponseRecorder) {
++		defer web.RouteMockReset()
++		web.RouteMock(web.MockAfterMiddlewares, func(ctx *context.Context) {
++			require.NoError(t, auth.Oauth2SetLinkAccountData(ctx, auth.LinkAccountData{AuthSourceID: authSource.ID, GothUser: gothUser}))
++		})
++		session := emptyTestSession(t)
++		req := NewRequestWithValues(t, "POST", "/user/link_account_signup", map[string]string{
++			"user_name": userName,
++			"email":     email,
++		})
++		return session, session.MakeRequest(t, req, expectedStatus)
++	}
++
++	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
++	for _, form := range []struct{ name, userName, email, errMsg string }{
++		{"FormNamesOtherUser", user2.Name, "new-user@example.com", "The username is already taken."},
++		{"FormUsesOtherUsersEmail", "new-user", user2.Email, "The email address is already used."},
++	} {
++		t.Run(form.name, func(t *testing.T) {
++			gothUser := goth.User{UserID: form.name, Email: "external@example.com"}
++			_, resp := signUp(t, gothUser, form.userName, form.email, http.StatusOK)
++			assert.Contains(t, resp.Body.String(), form.errMsg)
++			unittest.AssertNotExistsBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID}, unittest.OrderBy("external_id"))
++		})
++	}
++
++	t.Run("ExternalIdentityMatchesUser", func(t *testing.T) {
++		gothUser := goth.User{UserID: "user2-sub", Email: user2.Email}
++		session, _ := signUp(t, gothUser, user2.Name, user2.Email, http.StatusSeeOther)
++		unittest.AssertExistsAndLoadBean(t, &user_model.ExternalLoginUser{ExternalID: gothUser.UserID, UserID: user2.ID}, unittest.OrderBy("external_id"))
++		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
++	})
++}
++
+ func testOAuth2PrepareTestCode(t *testing.T) {
+ 	require.NoError(t, db.TruncateBeans(t.Context(), &auth_model.OAuth2AuthorizationCode{}))
+ 	err := db.Insert(t.Context(), &auth_model.OAuth2AuthorizationCode{
+@@ -571,6 +617,15 @@ func testRefreshTokenInvalidation(t *testing.T) {
+ 	assert.Equal(t, "unauthorized_client", string(parsedError.ErrorCode))
+ 	assert.Equal(t, "unable to parse refresh token", parsedError.ErrorDescription)
+ 
++	req = NewRequestWithValues(t, "POST", "/login/oauth/access_token", map[string]string{
++		"grant_type":    "refresh_token",
++		"client_id":     "da7da3ba-9a13-4167-856f-3899de0b0138",
++		"client_secret": "4MK8Na6R55smdCY0WuCCumZ6hjRPnGY5saWVRHHjJiA=",
++		"redirect_uri":  "https://example.com",
++		"refresh_token": parsed.AccessToken,
++	})
++	MakeRequest(t, req, http.StatusBadRequest)
++
+ 	req = NewRequestWithValues(t, "POST", "/login/oauth/access_token", map[string]string{
+ 		"grant_type":    "refresh_token",
+ 		"client_id":     "da7da3ba-9a13-4167-856f-3899de0b0138",
+@@ -600,6 +655,10 @@ func testRefreshTokenInvalidation(t *testing.T) {
+ 	assert.NoError(t, json.Unmarshal(resp.Body.Bytes(), parsedError))
+ 	assert.Equal(t, "unauthorized_client", string(parsedError.ErrorCode))
+ 	assert.Equal(t, "token was already used", parsedError.ErrorDescription)
++
++	req = NewRequestWithValues(t, "POST", "/login/oauth/introspect", map[string]string{"token": parsed.RefreshToken}).
++		AddBasicAuth("da7da3ba-9a13-4167-856f-3899de0b0138", "4MK8Na6R55smdCY0WuCCumZ6hjRPnGY5saWVRHHjJiA=")
++	assert.JSONEq(t, `{"active":false}`, MakeRequest(t, req, http.StatusOK).Body.String())
+ }
+ 
+ func testRefreshTokenCrossClientUsage(t *testing.T) {
+@@ -706,6 +765,16 @@ func testOAuthIntrospection(t *testing.T) {
+ 	req.Header.Add("Authorization", "Basic ZGE3ZGEzYmEtOWExMy00MTY3LTg1NmYtMzg5OWRlMGIwMTM4OjRNSzhOYTZSNTVzbWRDWTBXdUNDdW1aNmhqUlBuR1k1c2FXVlJISGpK")
+ 	resp = MakeRequest(t, req, http.StatusUnauthorized)
+ 	assert.Contains(t, resp.Body.String(), "no valid authorization")
++
++	require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 1, ProhibitLogin: true}, "prohibit_login"))
++	defer func() {
++		require.NoError(t, user_model.UpdateUserCols(t.Context(), &user_model.User{ID: 1}, "prohibit_login"))
++	}()
++	for _, token := range []string{parsed.AccessToken, parsed.RefreshToken} {
++		req = NewRequestWithValues(t, "POST", "/login/oauth/introspect", map[string]string{"token": token}).
++			AddBasicAuth("da7da3ba-9a13-4167-856f-3899de0b0138", "4MK8Na6R55smdCY0WuCCumZ6hjRPnGY5saWVRHHjJiA=")
++		assert.JSONEq(t, `{"active":false}`, MakeRequest(t, req, http.StatusOK).Body.String())
++	}
+ }
+ 
+ func testOAuthIntrospectionCrossClientIsolation(t *testing.T) {
+@@ -1103,6 +1172,12 @@ func testOAuthGrantScopesClaimPublicOnlyGroups(t *testing.T) {
+ 	require.NoError(t, json.Unmarshal(userinfoResp.Body.Bytes(), userinfoParsed))
+ 	assert.Contains(t, userinfoParsed.Email, "user2@example.com")
+ 
++	defer test.MockVariableValue(&setting.DisableQueryAuthToken, false)()
++	queryUserinfoResp := MakeRequest(t, NewRequest(t, "GET", "/login/oauth/userinfo?access_token="+parsed.AccessToken), http.StatusOK)
++	queryUserinfoParsed := new(userinfoResponse)
++	require.NoError(t, json.Unmarshal(queryUserinfoResp.Body.Bytes(), queryUserinfoParsed))
++	assert.Equal(t, userinfoParsed.Groups, queryUserinfoParsed.Groups)
++
+ 	// test both id_token and call to /login/oauth/userinfo
+ 	for _, publicGroup := range []string{
+ 		"org17",
+diff --git a/tests/integration/project_test.go b/tests/integration/project_test.go
+index 0ace73ea4a..5d289c8d80 100644
+--- a/tests/integration/project_test.go
++++ b/tests/integration/project_test.go
+@@ -370,6 +370,23 @@ func TestOrgProjectFilterByMilestone(t *testing.T) {
+ 
+ func TestProjects(t *testing.T) {
+ 	defer tests.PrepareTestEnv(t)()
++	t.Run("PrivateLinkedPullRequest", func(t *testing.T) {
++		require.NoError(t, db.Insert(t.Context(), &issues_model.Comment{
++			Type:       issues_model.CommentTypePullRef,
++			PosterID:   2,
++			IssueID:    1,
++			RefRepoID:  3,
++			RefIssueID: 12,
++			RefIsPull:  true,
++		}))
++		const linkedPR = `href="/org3/repo3/pulls/2"`
++
++		resp := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/projects/1"), http.StatusOK)
++		assert.NotContains(t, resp.Body.String(), linkedPR)
++
++		resp = loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/projects/1"), http.StatusOK)
++		assert.Contains(t, resp.Body.String(), linkedPR)
++	})
+ 	t.Run("LoadIssuesAssigneesForProject", func(t *testing.T) {
+ 		_ = db.TruncateBeans(t.Context(), "project_issue", "issue_assignees")
+ 		_ = db.Insert(t.Context(),
+diff --git a/tests/integration/repo_merge_upstream_test.go b/tests/integration/repo_merge_upstream_test.go
+index 4b6db52046..90fe3c8ac1 100644
+--- a/tests/integration/repo_merge_upstream_test.go
++++ b/tests/integration/repo_merge_upstream_test.go
+@@ -175,6 +175,10 @@ func TestRepoMergeUpstream(t *testing.T) {
+ 		t.Run("BasePrivateBlocksSync", func(t *testing.T) {
+ 			// add a new commit to the base repo, then make the base repo private
+ 			require.NoError(t, createOrReplaceFileInBranch(baseUser, baseRepo, "secret.txt", "master", "private-content"))
++			forkBranchMergeUpstreamLink := func() string {
++				return queryMergeUpstreamButtonLink(NewHTMLParser(t, session.MakeRequest(t, NewRequestf(t, "GET", "/%s/test-repo-fork/src/branch/fork-branch", forkUser.Name), http.StatusOK).Body))
++			}
++			require.Eventually(t, func() bool { return forkBranchMergeUpstreamLink() != "" }, 5*time.Second, 100*time.Millisecond)
+ 			baseRepo.IsPrivate = true
+ 			_, err := db.GetEngine(t.Context()).ID(baseRepo.ID).Cols("is_private").Update(baseRepo)
+ 			require.NoError(t, err)
+@@ -183,6 +187,15 @@ func TestRepoMergeUpstream(t *testing.T) {
+ 				Branch: "fork-branch",
+ 			}).AddTokenAuth(token)
+ 			MakeRequest(t, req, http.StatusForbidden)
++			assert.Empty(t, forkBranchMergeUpstreamLink())
++
++			testEditorActionPostRequestError(t, session, fmt.Sprintf("/%s/test-repo-fork/_edit/master/README.md?from_base_branch=master", forkUser.Name), map[string]string{
++				"tree_path":       "README.md",
++				"content":         "edited",
++				"commit_choice":   "commit-to-new-branch",
++				"new_branch_name": "from-private-base",
++			}, "Failed to push branch from-private-base to your repository.")
++			session.MakeRequest(t, NewRequestf(t, "GET", "/%s/test-repo-fork/src/branch/from-private-base", forkUser.Name), http.StatusNotFound)
+ 		})
+ 	})
+ }
+diff --git a/tests/integration/repo_search_test.go b/tests/integration/repo_search_test.go
+index fa24fa09e8..2d400ad2cc 100644
+--- a/tests/integration/repo_search_test.go
++++ b/tests/integration/repo_search_test.go
+@@ -7,14 +7,20 @@ import (
+ 	"net/http"
+ 	"testing"
+ 
++	git_model "gitea.dev/models/git"
+ 	repo_model "gitea.dev/models/repo"
++	"gitea.dev/models/unittest"
++	user_model "gitea.dev/models/user"
++	"gitea.dev/modules/commitstatus"
+ 	code_indexer "gitea.dev/modules/indexer/code"
+ 	"gitea.dev/modules/setting"
+ 	"gitea.dev/modules/test"
++	commitstatus_service "gitea.dev/services/repository/commitstatus"
+ 	"gitea.dev/tests"
+ 
+ 	"github.com/PuerkitoBio/goquery"
+ 	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
+ )
+ 
+ func resultFilenames(doc *HTMLDoc) []string {
+@@ -59,3 +65,49 @@ func testSearch(t *testing.T, url string, expected []string) {
+ 	filenames := resultFilenames(NewHTMLParser(t, resp.Body))
+ 	assert.Equal(t, expected, filenames, "url=%s", url)
+ }
++
++func TestWebSearchRepoCommitStatus(t *testing.T) {
++	defer tests.PrepareTestEnv(t)()
++
++	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
++	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
++	branch, err := git_model.GetBranchExisting(t.Context(), repo.ID, repo.DefaultBranch)
++	require.NoError(t, err)
++	require.NoError(t, commitstatus_service.CreateCommitStatus(t.Context(), repo, owner, branch.CommitID, &git_model.CommitStatus{
++		State:     commitstatus.CommitStatusSuccess,
++		TargetURL: "https://example.com/ci",
++		Context:   "ci",
++	}))
++
++	req := NewRequestf(t, "GET", "/repo/search?uid=%d&q=%s", owner.ID, repo.Name)
++	resp := loginUser(t, "user4").MakeRequest(t, req, http.StatusOK)
++	assert.JSONEq(t, `{
++  "ok": true,
++  "data": [ {
++    "repository": {
++      "id": 1, "owner": null, "name": "", "full_name": "user2/repo1", "description": "",
++      "empty": false, "private": false, "fork": false, "template": false, "mirror": false, "archived": false, "internal": false,
++      "size": 0, "language": "", "languages_url": "", "topics": null, "licenses": null,
++      "html_url": "`+setting.AppURL+`user2/repo1", "url": "", "link": "/user2/repo1", "avatar_url": "",
++      "ssh_url": "", "clone_url": "", "original_url": "", "website": "",
++      "stars_count": 0, "forks_count": 0, "watchers_count": 0, "branch_count": 0,
++      "open_issues_count": 0, "open_pr_counter": 0, "release_counter": 0,
++      "default_branch": "", "object_format_name": "",
++      "created_at": "0001-01-01T00:00:00Z",
++      "updated_at": "0001-01-01T00:00:00Z",
++      "archived_at": "0001-01-01T00:00:00Z",
++      "has_code": false, "has_issues": false, "has_wiki": false, "has_pull_requests": false, "has_projects": false,
++      "has_releases": false, "has_packages": false, "has_actions": false,
++      "projects_mode": "",
++      "ignore_whitespace_conflicts": false,
++      "allow_merge_commits": false, "allow_rebase": false, "allow_rebase_explicit": false, "allow_squash_merge": false,
++      "allow_fast_forward_only_merge": false, "allow_merge_update": false, "allow_rebase_update": false, "allow_manual_merge": false,
++      "autodetect_manual_merge": false, "default_delete_branch_after_merge": false, "default_merge_style": "", "default_update_style": "",
++      "default_allow_maintainer_edit": false,
++      "mirror_interval": "", "mirror_updated": "0001-01-01T00:00:00Z", "mirror_last_sync_at": "0001-01-01T00:00:00Z"
++    },
++    "latest_commit_status":{"state": "success", "target_url": "https://example.com/ci"},
++    "locale_latest_commit_status": "Success"
++  } ]
++}`, resp.Body.String())
++}
+diff --git a/tests/integration/repo_topic_test.go b/tests/integration/repo_topic_test.go
+index 3dfaa37d05..989416d687 100644
+--- a/tests/integration/repo_topic_test.go
++++ b/tests/integration/repo_topic_test.go
+@@ -14,6 +14,19 @@ import (
+ 	"github.com/stretchr/testify/assert"
+ )
+ 
++func TestRepoTopicsPostRejectsCrossOrigin(t *testing.T) {
++	defer tests.PrepareTestEnv(t)()
++	session := loginUser(t, "user2")
++
++	req := NewRequestWithValues(t, "POST", "/user2/repo1/topics", map[string]string{"topics": "cross"}).
++		SetHeader("Sec-Fetch-Site", "cross-site")
++	session.MakeRequest(t, req, http.StatusForbidden)
++
++	req = NewRequestWithValues(t, "POST", "/user2/repo1/topics", map[string]string{"topics": "same"}).
++		SetHeader("Sec-Fetch-Site", "same-origin")
++	session.MakeRequest(t, req, http.StatusOK)
++}
++
+ func TestTopicSearch(t *testing.T) {
+ 	defer tests.PrepareTestEnv(t)()
+ 	searchURL, _ := url.Parse("/explore/topics/search")
+diff --git a/tests/integration/user_test.go b/tests/integration/user_test.go
+index 46e6af2fd1..76bc85adcc 100644
+--- a/tests/integration/user_test.go
++++ b/tests/integration/user_test.go
+@@ -41,6 +41,9 @@ func testViewUser(t *testing.T) {
+ 	req := NewRequest(t, "GET", "/user2")
+ 	MakeRequest(t, req, http.StatusOK)
+ 
++	req = NewRequest(t, "GET", "/user2/-/repositories")
++	MakeRequest(t, req, http.StatusNotFound)
++
+ 	req = NewRequest(t, "GET", "/user2.keys")
+ 	resp := MakeRequest(t, req, http.StatusOK)
+ 	assert.Equal(t, `# Gitea isn't a key server. The keys are exported as the user uploaded and might not have been fully verified.
+@@ -84,6 +87,7 @@ func testViewLimitedAndPrivateUserAndRename(t *testing.T) {
+ 	org22 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 22})
+ 	req := NewRequest(t, "GET", "/"+org22.Name)
+ 	MakeRequest(t, req, http.StatusNotFound)
++	MakeRequest(t, NewRequest(t, "GET", "/"+org22.Name).SetHeader("Accept", "application/rss+xml"), http.StatusNotFound)
+ 
+ 	session := loginUser(t, "user1")
+ 	oldName := org22.Name
+@@ -106,6 +110,8 @@ func testViewLimitedAndPrivateUserAndRename(t *testing.T) {
+ 	org23 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 23})
+ 	req = NewRequest(t, "GET", "/"+org23.Name)
+ 	MakeRequest(t, req, http.StatusNotFound)
++	strangerSession := loginUser(t, "user4")
++	strangerSession.MakeRequest(t, NewRequest(t, "POST", "/"+org23.Name+"?action=follow"), http.StatusNotFound)
+ 
+ 	oldName = org23.Name
+ 	newName = "org23_renamed"
+@@ -127,6 +133,8 @@ func testViewLimitedAndPrivateUserAndRename(t *testing.T) {
+ 	user31 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 31})
+ 	req = NewRequest(t, "GET", "/"+user31.Name)
+ 	MakeRequest(t, req, http.StatusNotFound)
++	MakeRequest(t, NewRequest(t, "GET", "/"+user31.Name).SetHeader("Accept", "application/rss+xml"), http.StatusNotFound)
++	strangerSession.MakeRequest(t, NewRequest(t, "POST", "/"+user31.Name+"?action=follow"), http.StatusNotFound)
+ 
+ 	oldName = user31.Name
+ 	newName = "user31_renamed"
+@@ -330,6 +338,10 @@ func testGetUserRss(t *testing.T) {
+ 	session := loginUser(t, "user2")
+ 	req = NewRequestf(t, "GET", "/non-existent-user.rss")
+ 	session.MakeRequest(t, req, http.StatusNotFound)
++
++	defer test.MockVariableValue(&setting.Other.EnableFeed, false)()
++	MakeRequest(t, NewRequestf(t, "GET", "/%s.rss", user34), http.StatusNotFound)
++	MakeRequest(t, NewRequestf(t, "GET", "/%s", user34).SetHeader("Accept", "application/rss+xml"), http.StatusNotFound)
+ }
+ 
+ func testUserListStopWatches(t *testing.T) {

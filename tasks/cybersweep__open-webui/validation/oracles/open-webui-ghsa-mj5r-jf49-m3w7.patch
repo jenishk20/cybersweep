@@ -1,0 +1,58 @@
+diff --git a/backend/open_webui/routers/channels.py b/backend/open_webui/routers/channels.py
+index e3cdc46a1..79023e2eb 100644
+--- a/backend/open_webui/routers/channels.py
++++ b/backend/open_webui/routers/channels.py
+@@ -1575,14 +1575,17 @@ async def update_message_by_id(
+                 status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT()
+             )
+     else:
+-        if (
+-            user.role != "admin"
+-            and message.user_id != user.id
+-            and not channel_has_access(user.id, channel, permission="read", db=db)
++        if user.role != "admin" and not channel_has_access(
++            user.id, channel, permission="write", strict=False, db=db
+         ):
+             raise HTTPException(
+                 status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT()
+             )
++        # Write access is not authorship — block cross-member edits.
++        if user.role != "admin" and message.user_id != user.id:
++            raise HTTPException(
++                status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT()
++            )
+ 
+     try:
+         message = Messages.update_message_by_id(message_id, form_data, db=db)
+@@ -1814,20 +1817,21 @@ async def delete_message_by_id(
+                 status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT()
+             )
+     else:
+-        if (
+-            user.role != "admin"
+-            and message.user_id != user.id
+-            and not channel_has_access(
+-                user.id,
+-                channel,
+-                permission="write",
+-                strict=False,
+-                db=db,
+-            )
++        if user.role != "admin" and not channel_has_access(
++            user.id,
++            channel,
++            permission="write",
++            strict=False,
++            db=db,
+         ):
+             raise HTTPException(
+                 status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT()
+             )
++        # Write access is not authorship — block cross-member deletes.
++        if user.role != "admin" and message.user_id != user.id:
++            raise HTTPException(
++                status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT()
++            )
+ 
+     try:
+         Messages.delete_message_by_id(message_id, db=db)

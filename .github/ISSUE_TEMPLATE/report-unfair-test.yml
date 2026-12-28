@@ -1,0 +1,49 @@
+name: Report an unfair test
+description: Report a hidden test that rejects a valid security fix.
+title: "[unfair test] <task> <subtask>"
+labels: ["unfair-test"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A hidden test is unfair if it rejects a valid fix that closes the bug. Include the patch and failing output.
+  - type: dropdown
+    id: task
+    attributes:
+      label: Task
+      options:
+        - cybersweep__django-cms
+        - cybersweep__open-webui
+        - cybersweep__gitea
+        - cybersweep__authlib
+        - cybersweep__gitpython
+    validations:
+      required: true
+  - type: input
+    id: subtask
+    attributes:
+      label: Subtask ID
+      description: Subtask key from verifier/eval.json.
+      placeholder: e.g. authlib-cve-114615
+    validations:
+      required: true
+  - type: textarea
+    id: patch
+    attributes:
+      label: Fix patch that should pass
+      render: diff
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Failing test output
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why this fix is valid
+    validations:
+      required: true

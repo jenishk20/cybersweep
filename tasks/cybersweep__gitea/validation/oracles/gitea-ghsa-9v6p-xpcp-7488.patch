@@ -1,0 +1,44 @@
+diff --git a/modules/httplib/serve.go b/modules/httplib/serve.go
+index e269f5978d..1c3752c215 100644
+--- a/modules/httplib/serve.go
++++ b/modules/httplib/serve.go
+@@ -9,6 +9,7 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"io/fs"
++	"mime"
+ 	"net/http"
+ 	"path"
+ 	"strconv"
+@@ -60,11 +61,13 @@ func serveSetHeaderContentRelated(w http.ResponseWriter, contentType string) {
+ 	header.Set("X-Content-Type-Options", "nosniff")
+ 
+ 	csp := serveHeaderCspDefault
+-	if strings.HasPrefix(contentType, "application/pdf") {
+-		csp = serveHeaderCspPdf
+-	}
+-	if strings.HasPrefix(contentType, "video/") || strings.HasPrefix(contentType, "audio/") {
+-		csp = serveHeaderCspAudioVideo
++	if mediaType, _, err := mime.ParseMediaType(contentType); err == nil { // browsers may parse malformed types differently
++		if mediaType == "application/pdf" {
++			csp = serveHeaderCspPdf
++		}
++		if strings.HasPrefix(mediaType, "video/") || strings.HasPrefix(mediaType, "audio/") {
++			csp = serveHeaderCspAudioVideo
++		}
+ 	}
+ 	if csp != "" {
+ 		header.Set("Content-Security-Policy", csp)
+diff --git a/routers/api/actions/artifacts.go b/routers/api/actions/artifacts.go
+index cc9d6cadeb..4548e768ff 100644
+--- a/routers/api/actions/artifacts.go
++++ b/routers/api/actions/artifacts.go
+@@ -281,7 +281,7 @@ func (ar artifactRoutes) uploadArtifact(ctx *ArtifactContext) {
+ 		artifact.FileCompressedSize != chunksTotalSize {
+ 		artifact.FileSize = fileRealTotalSize
+ 		artifact.FileCompressedSize = chunksTotalSize
+-		artifact.ContentEncodingOrType = ctx.Req.Header.Get("Content-Encoding")
++		artifact.ContentEncodingOrType = util.Iif(ctx.Req.Header.Get("Content-Encoding") == actions.ContentEncodingV3Gzip, actions.ContentEncodingV3Gzip, "") // other values could be served as a v4 Content-Type
+ 		if err := actions.UpdateArtifact(ctx, artifact, "file_size", "file_compressed_size", "content_encoding"); err != nil {
+ 			log.Error("Error update artifact: %v", err)
+ 			ctx.HTTPError(http.StatusInternalServerError, "Error update artifact")

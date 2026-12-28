@@ -1,0 +1,20 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.12
+      - name: Run unit tests
+        run: PYTHONPATH=src uv run --python 3.12 --with pyyaml python -m unittest discover -s tests -v
+      - name: Run static integrity & anti-cheat checks
+        run: PYTHONPATH=src uv run --python 3.12 --with pyyaml python -m cybersweep.cli check
+      - name: Print verified inventory
+        run: PYTHONPATH=src uv run --python 3.12 --with pyyaml python -m cybersweep.cli info

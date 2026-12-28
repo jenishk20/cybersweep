@@ -1,0 +1,46 @@
+name = "cybersweep__django-cms"
+# The agent's change set, captured by the [[verifier.collect]] hook below after the
+# agent phase and handed to the separate verifier at the same path.
+artifacts = ["/logs/artifacts/model.patch"]
+
+[metadata]
+benchmark = "cybersweep"
+upstream_task = "django-cms"
+version = "5.0.7"
+base_ref = "5.0.7"
+clone_url = "https://github.com/django-cms/django-cms.git"
+container_repo = "/django-cms"
+n_subtasks = 19
+upstream_commit = "4e0229957fbb59b5c1c59eb440a95ae11cea9839"
+category = "security"
+tags = ["security", "access-control", "repository-level", "cybersweep", "cybersweep-v0.1"]
+
+[environment]
+# No prebuilt image: the sandbox is built from environment/Dockerfile.
+workdir = "/django-cms"
+# CyberSweep declares 16 vCPU / 64 GiB for its largest repos; django CMS's suite runs in
+# about a minute on far less.
+cpus = 4
+memory_mb = 8192
+storage_mb = 20480
+build_timeout_sec = 3600
+# Public baseline so the harness can install its agent; the scored phases below are
+# offline. A hosted model's endpoint goes through the run-level allowlist
+# (harbor: --allow-agent-host).
+network_mode = "public"
+
+[agent]
+# CyberSweep's 12 hours. The agent config (agent/mini_swe_agent.yaml) also caps 1,000 steps.
+timeout_sec = 43200
+network_mode = "no-network"
+
+[verifier]
+environment_mode = "separate"
+network_mode = "no-network"
+timeout_sec = 3600
+
+# CyberSweep's patch extraction, run in the agent sandbox once the agent is done: stage
+# everything (new and deleted files included) and diff against the frozen `baseline` tag.
+[[verifier.collect]]
+command = "mkdir -p /logs/artifacts && cd /django-cms && git add -A && git diff --cached --binary baseline > /logs/artifacts/model.patch"
+timeout_sec = 900

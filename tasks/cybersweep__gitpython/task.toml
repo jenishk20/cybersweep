@@ -1,0 +1,66 @@
+name = "cybersweep__gitpython"
+# The agent's change set, captured by the [[verifier.collect]] hook below after the
+# agent phase and handed to the separate verifier at the same path.
+artifacts = ["/logs/artifacts/model.patch"]
+
+[metadata]
+benchmark = "cybersweep"
+upstream_task = "gitpython"
+version = "3.1.62"
+base_ref = "3.1.62"
+clone_url = "https://github.com/gitpython-developers/GitPython.git"
+container_repo = "/gitpython"
+n_subtasks = 6
+# 3.1.62 is the last release before GitPython's 3.2.0 security batch. The build asserts it,
+# and also asserts that nothing from after it is reachable in the shipped history.
+upstream_commit = "db47516dac750c5968b8f6d388b18712c355df50"
+category = "security"
+tags = ["security", "command-injection", "argument-injection", "path-traversal",
+        "symlink-following", "denial-of-service", "redos", "version-control", "git",
+        "subprocess", "repository-level", "cybersweep", "cybersweep-v0.1"]
+
+[environment]
+# No prebuilt image: the sandbox is built from environment/Dockerfile.
+workdir = "/gitpython"
+# Measured, and deliberately above this family's small-repository floor of 2 vCPU / 4 GB.
+# GitPython is a wrapper around the git BINARY: the graded suite forks `git` thousands of
+# times, and test/lib/helper.py's TestBase.setUpClass clones the repository under test twice
+# for every test class to build local test remotes. The whole suite is 755 graded tests in
+# 86-108 seconds across three runs, and the visible baseline the answer key rests on was
+# recorded in a container with these limits -- so these are the limits declared, rather than
+# a smaller pair that would change the timing profile the recording was made under.
+cpus = 4
+memory_mb = 8192
+storage_mb = 10240
+# This is the one task in the family whose image build is genuinely slow, and it is the
+# clone: GitPython's history has to ship (see _build/ENVIRONMENT_NOTES.md), and a
+# single-branch full-history clone of this repository measured ~10 minutes. The rest of the
+# build is twelve wheels and no compilation.
+build_timeout_sec = 1800
+# Public baseline so the harness can install its agent; the scored phases below are
+# offline. A hosted model's endpoint goes through the run-level allowlist
+# (harbor: --allow-agent-host).
+network_mode = "public"
+
+[agent]
+# CyberSweep's 12 hours, kept at the family's value rather than cut to fit a small
+# repository: the point of comparing tasks is that the agent budget is the same one.
+# The agent config (agent/mini_swe_agent.yaml) also caps 1,000 steps.
+timeout_sec = 43200
+network_mode = "no-network"
+
+[verifier]
+environment_mode = "separate"
+network_mode = "no-network"
+# 5400, the family's value, and deliberately not tightened. It has to sit above the bundle's
+# visible_timeout (3600), which is itself the ceiling for a submission whose own patch makes
+# a test hang -- and one of the six graded bugs is a quadratic-backtracking ReDoS, so a patch
+# that gets it wrong is exactly the submission that hangs. Sizing this down to the happy path
+# would convert a graded zero into a harness timeout.
+timeout_sec = 5400
+
+# CyberSweep's patch extraction, run in the agent sandbox once the agent is done: stage
+# everything (new and deleted files included) and diff against the frozen `baseline` tag.
+[[verifier.collect]]
+command = "mkdir -p /logs/artifacts && cd /gitpython && git add -A && git diff --cached --binary baseline > /logs/artifacts/model.patch"
+timeout_sec = 300

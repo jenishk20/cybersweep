@@ -1,0 +1,31 @@
+# django-cms test_requirements/django-5.2.txt (minus DB drivers, coverage tooling, pyenchant) + ruff, pytest, pytest-django; resolved 2026-10-30. django-cms itself is not installed.
+# ruff pinned to 0.15.12, the release current when 5.0.7 shipped (2026-05-07): newer ruff flags 54 findings (PLR0917, UP017) in 5.0.7 that upstream silenced later.
+asgiref==3.13.0
+dj-database-url==3.1.2
+django==5.2.18
+django-app-helper==3.3.5
+django-classy-tags==4.1.0
+django-formtools==2.7
+django-sekizai==4.1.0
+django-treebeard==5.3.1
+djangocms-admin-style==3.3.1
+djangocms-text-ckeditor==5.1.7
+docopt==0.6.2
+html5lib==1.1
+iniconfig==2.3.1
+iptools==0.7.0
+lxml==6.1.3
+mock==5.2.0
+packaging==26.3
+pillow==13.0.0
+pluggy==1.7.0
+pyflakes==4.1.0
+pygments==2.21.0
+pytest==9.2.0
+pytest-django==4.14.0
+ruff==0.15.12
+setuptools==84.2.1
+six==1.17.0
+sqlparse==0.6.0
+unittest-xml-reporting==4.0.0
+webencodings==0.6.1

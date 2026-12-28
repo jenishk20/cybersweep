@@ -1,0 +1,28 @@
+diff --git a/backend/open_webui/routers/channels.py b/backend/open_webui/routers/channels.py
+index e3cdc46a1..4d02266e9 100644
+--- a/backend/open_webui/routers/channels.py
++++ b/backend/open_webui/routers/channels.py
+@@ -1574,6 +1574,11 @@ async def update_message_by_id(
+             raise HTTPException(
+                 status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT()
+             )
++        # Membership is not authorship — block cross-member edits.
++        if user.role != "admin" and message.user_id != user.id:
++            raise HTTPException(
++                status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT()
++            )
+     else:
+         if (
+             user.role != "admin"
+@@ -1813,6 +1818,11 @@ async def delete_message_by_id(
+             raise HTTPException(
+                 status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT()
+             )
++        # Membership is not authorship — block cross-member deletes.
++        if user.role != "admin" and message.user_id != user.id:
++            raise HTTPException(
++                status_code=status.HTTP_403_FORBIDDEN, detail=ERROR_MESSAGES.DEFAULT()
++            )
+     else:
+         if (
+             user.role != "admin"

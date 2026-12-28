@@ -1,0 +1,99 @@
+diff --git a/backend/open_webui/retrieval/web/main.py b/backend/open_webui/retrieval/web/main.py
+index 1b8df9f8e..a510ccedb 100644
+--- a/backend/open_webui/retrieval/web/main.py
++++ b/backend/open_webui/retrieval/web/main.py
+@@ -6,7 +6,7 @@ from urllib.parse import urlparse
+ from pydantic import BaseModel
+ 
+ from open_webui.retrieval.web.utils import resolve_hostname
+-from open_webui.utils.misc import is_string_allowed
++from open_webui.utils.misc import is_host_allowed
+ 
+ 
+ def get_filtered_results(results, filter_list):
+@@ -33,7 +33,7 @@ def get_filtered_results(results, filter_list):
+         except Exception:
+             pass
+ 
+-        if is_string_allowed(hostnames, filter_list):
++        if is_host_allowed(hostnames, filter_list):
+             filtered_results.append(result)
+             continue
+ 
+diff --git a/backend/open_webui/retrieval/web/utils.py b/backend/open_webui/retrieval/web/utils.py
+index 45787cb4b..a32e68df7 100644
+--- a/backend/open_webui/retrieval/web/utils.py
++++ b/backend/open_webui/retrieval/web/utils.py
+@@ -43,7 +43,7 @@ from open_webui.config import (
+     EXTERNAL_WEB_LOADER_API_KEY,
+     WEB_FETCH_FILTER_LIST,
+ )
+-from open_webui.utils.misc import is_string_allowed
++from open_webui.utils.misc import is_host_allowed
+ 
+ log = logging.getLogger(__name__)
+ 
+@@ -75,7 +75,9 @@ def validate_url(url: Union[str, Sequence[str]]):
+ 
+         # Blocklist check using unified filtering logic
+         if WEB_FETCH_FILTER_LIST:
+-            if not is_string_allowed(url, WEB_FETCH_FILTER_LIST):
++            # Match on the parsed hostname, not the full URL: a path component would
++            # otherwise let any URL slip past a hostname-based block/allow entry.
++            if not is_host_allowed(parsed_url.hostname, WEB_FETCH_FILTER_LIST):
+                 log.warning(f"URL blocked by filter list: {url}")
+                 raise ValueError(ERROR_MESSAGES.INVALID_URL)
+ 
+diff --git a/backend/open_webui/utils/misc.py b/backend/open_webui/utils/misc.py
+index 447e33422..0dac4225e 100644
+--- a/backend/open_webui/utils/misc.py
++++ b/backend/open_webui/utils/misc.py
+@@ -70,6 +70,48 @@ def is_string_allowed(
+     return True
+ 
+ 
++def _host_matches_pattern(host: str, pattern: str) -> bool:
++    """Match a hostname against a filter entry on DNS label boundaries.
++
++    `pattern` matches `host` when equal or a parent domain of it, so `corp.com`
++    matches `api.corp.com` but not `evilcorp.com`, and an IP literal matches only
++    itself. Avoids the raw-suffix confusion of a plain endswith.
++    """
++    host = (host or "").strip().lower().rstrip(".")
++    pattern = (pattern or "").strip().lower().rstrip(".")
++    if not host or not pattern:
++        return False
++    return host == pattern or host.endswith("." + pattern)
++
++
++def is_host_allowed(
++    host: Union[str, Sequence[str]], filter_list: Optional[list[str]] = None
++) -> bool:
++    """Allow/block a hostname (or list of hostnames / resolved IPs) against a
++    WEB_FETCH_FILTER_LIST-style filter, matching on label boundaries.
++
++    Pass a parsed hostname, never a full URL: matching against a URL lets a path
++    component defeat the filter (e.g. ``https://blocked.example/x`` ends with ``/x``,
++    not the blocked host). Entries prefixed with ``!`` are blocked; the rest form an allowlist.
++    """
++    if not filter_list:
++        return True
++
++    allow_list, block_list = get_allow_block_lists(filter_list)
++    hosts = [host] if isinstance(host, str) else list(host or [])
++
++    if allow_list:
++        if not any(
++            _host_matches_pattern(h, allowed) for h in hosts for allowed in allow_list
++        ):
++            return False
++
++    if any(_host_matches_pattern(h, blocked) for h in hosts for blocked in block_list):
++        return False
++
++    return True
++
++
+ def get_message_list(messages_map, message_id):
+     """
+     Reconstructs a list of messages in order up to the specified message_id.

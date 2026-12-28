@@ -1,0 +1,29 @@
+diff --git a/cms/admin/placeholderadmin.py b/cms/admin/placeholderadmin.py
+index 667a53ece..39715de5c 100644
+--- a/cms/admin/placeholderadmin.py
++++ b/cms/admin/placeholderadmin.py
+@@ -762,6 +762,24 @@ class PlaceholderAdmin(BaseEditableAdminMixin, admin.ModelAdmin):
+         else:
+             target_parent = None
+ 
++        # Reparenting an existing plugin under itself or one of its own
++        # descendants would create a cycle in the plugin tree. The recursive
++        # descendant/ancestor queries would then loop indefinitely, stalling
++        # request handling (denial of service). Reject such moves.
++        # (Copies and cut-to-clipboard create new plugins, so they are safe.)
++        if (
++            target_parent
++            and not move_a_copy
++            and not move_to_clipboard
++            and (
++                target_parent.pk == plugin.pk
++                or target_parent.pk in plugin._get_descendants_ids()
++            )
++        ):
++            return HttpResponseBadRequest(
++                "A plugin cannot be moved inside itself or one of its descendants."
++            )
++
+         old_parent = None
+         fetch_tree = True
+ 

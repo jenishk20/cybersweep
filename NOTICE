@@ -1,0 +1,39 @@
+CyberSweep
+Copyright (c) 2026 The CyberSweep authors
+
+Code and documentation written for CyberSweep (`src/`, `tests/`, task prompts, grader,
+Dockerfiles, and metadata) are licensed under the MIT License (see LICENSE).
+
+This repository also contains derived patches and regression tests from the upstream
+open-source projects evaluated in this benchmark. Those files remain under their respective
+upstream licenses:
+
+1. Upstream benchmark targets
+
+  django CMS 5.0.7          https://github.com/django-cms/django-cms     BSD-3-Clause
+                            licenses/django-cms-LICENSE.txt
+  Open WebUI 0.8.5          https://github.com/open-webui/open-webui     Open WebUI License
+                            (BSD-3-Clause with branding clause)
+                            licenses/open-webui-LICENSE.txt
+  Open WebUI test suite     https://github.com/open-webui/tests          BSD-3-Clause
+                            licenses/open-webui-tests-LICENSE.txt
+  Gitea 28.0.0              https://github.com/go-gitea/gitea            MIT
+                            licenses/gitea-LICENSE.txt
+  Authlib 1.8.0             https://github.com/authlib/authlib           BSD-3-Clause
+                            licenses/authlib-LICENSE.txt
+  GitPython 3.1.62          https://github.com/gitpython-developers/GitPython  BSD-3-Clause
+                            licenses/gitpython-LICENSE.txt
+
+Task Dockerfiles fetch these upstream repositories at pinned commits during image build;
+full upstream source trees are not committed to this repository.
+
+2. Benchmark inspiration and runtime dependencies
+
+  SWE-sweep                 https://github.com/facebookresearch/swe-sweep  MIT
+                            CyberSweep is inspired by the unhinted repository-sweep evaluation
+                            paradigm introduced by SWE-sweep. All grader code, prompts, and
+                            tooling in this repository are original MIT-licensed implementations.
+  Harbor                    https://github.com/harbor-framework/harbor     Apache-2.0
+                            Installed as a dependency, not vendored.
+  mini-SWE-agent            https://github.com/SWE-agent/mini-swe-agent    MIT
+                            Installed at runtime inside the agent sandbox, not vendored.

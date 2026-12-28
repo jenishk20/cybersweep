@@ -1,0 +1,38 @@
+diff --git a/cms/admin/forms.py b/cms/admin/forms.py
+index fe218098d..d9335912a 100644
+--- a/cms/admin/forms.py
++++ b/cms/admin/forms.py
+@@ -51,8 +51,10 @@ from cms.utils.compat.warnings import RemovedInDjangoCMS51Warning
+ from cms.utils.conf import get_cms_setting
+ from cms.utils.i18n import get_language_list, get_site_language_from_request
+ from cms.utils.page import get_clean_username
++from cms.utils.page_permissions import user_can_change_page, user_can_view_page
+ from cms.utils.permissions import (
+     get_current_user,
++    get_model_permission_codename,
+     get_subordinate_groups,
+     get_subordinate_users,
+     get_user_permission_level,
+@@ -518,6 +520,22 @@ class DuplicatePageForm(AddPageForm):
+         widget=forms.HiddenInput(),
+     )
+ 
++    def clean_source(self):
++        source = self.cleaned_data.get("source")
++        # ``source`` is a hidden field whose value is fully controlled by the
++        # client on POST and whose queryset spans every page on every site.
++        # ``has_add_permission`` only checks that the user may create *a* page,
++        # not that they may read ``source``. Without an explicit object-level
++        # check, a staff user with only "add page" rights could duplicate (and
++        # thereby read the plugin content of) any page -- bypassing per-page
++        # view restrictions and multi-site isolation (CWE-639 / CWE-862).
++        # ``copy(..., permissions=False)`` even strips the source's view
++        # restrictions, leaving the copy fully readable. Require that the user
++        # is actually allowed to view the page they are copying.
++        if source and not user_can_view_page(self._user, source):
++            raise ValidationError(_("You do not have permission to copy this page."))
++        return source
++
+ 
+ class ChangePageForm(BasePageContentForm):
+     overwrite_url = forms.CharField(

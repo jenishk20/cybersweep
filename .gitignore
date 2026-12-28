@@ -1,0 +1,10 @@
+# Harbor run outputs
+jobs/
+# Local build and Python artifacts
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.env
+.DS_Store

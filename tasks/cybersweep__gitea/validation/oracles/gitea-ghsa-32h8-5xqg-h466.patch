@@ -1,0 +1,59 @@
+diff --git a/services/actions/commit_status.go b/services/actions/commit_status.go
+index 8eddeb03b5..c5723bf0fd 100644
+--- a/services/actions/commit_status.go
++++ b/services/actions/commit_status.go
+@@ -132,21 +132,11 @@ func getCommitStatusEventNameAndCommitID(run *actions_model.ActionRun) (event, c
+ 			return "", "", errors.New("head of pull request is missing in event payload")
+ 		}
+ 		commitID = payload.PullRequest.Head.Sha
+-	case // pull_request_review events share the same PullRequestPayload as pull_request
+-		webhook_module.HookEventPullRequestReviewApproved,
++	case webhook_module.HookEventPullRequestReviewApproved,
+ 		webhook_module.HookEventPullRequestReviewRejected,
+ 		webhook_module.HookEventPullRequestReviewComment:
+ 		event = run.TriggerEvent
+-		payload, err := run.GetPullRequestEventPayload()
+-		if err != nil {
+-			return "", "", fmt.Errorf("GetPullRequestEventPayload: %w", err)
+-		}
+-		if payload.PullRequest == nil {
+-			return "", "", errors.New("pull request is missing in event payload")
+-		} else if payload.PullRequest.Head == nil {
+-			return "", "", errors.New("head of pull request is missing in event payload")
+-		}
+-		commitID = payload.PullRequest.Head.Sha
++		commitID = run.CommitSHA
+ 	case webhook_module.HookEventRelease:
+ 		event = string(run.Event)
+ 		commitID = run.CommitSHA
+diff --git a/services/actions/notifier.go b/services/actions/notifier.go
+index a9f8f9a420..560e46c9b8 100644
+--- a/services/actions/notifier.go
++++ b/services/actions/notifier.go
+@@ -459,7 +459,8 @@ func (n *actionsNotifier) PullRequestReview(ctx context.Context, pr *issues_mode
+ 		return
+ 	}
+ 
+-	newPullRequestReviewNotifyInput(review.Issue.Repo, review.Reviewer, reviewHookType, review.CommitID, pr).
++	newNotifyInput(review.Issue.Repo, review.Reviewer, reviewHookType).
++		WithPullRequest(pr).
+ 		WithPayload(&api.PullRequestPayload{
+ 			Action:      api.HookIssueReviewed,
+ 			Index:       review.Issue.Index,
+diff --git a/services/actions/notifier_helper.go b/services/actions/notifier_helper.go
+index 6b8ac63814..638a1bf164 100644
+--- a/services/actions/notifier_helper.go
++++ b/services/actions/notifier_helper.go
+@@ -82,12 +82,6 @@ func newNotifyInputForSchedules(repo *repo_model.Repository) *notifyInput {
+ 	return newNotifyInput(repo, user_model.NewActionsUser(), webhook_module.HookEventSchedule)
+ }
+ 
+-func newPullRequestReviewNotifyInput(repo *repo_model.Repository, reviewer *user_model.User, event webhook_module.HookEventType, commitID string, pr *issues_model.PullRequest) *notifyInput {
+-	return newNotifyInput(repo, reviewer, event).
+-		WithRef(commitID).
+-		WithPullRequest(pr)
+-}
+-
+ func (input *notifyInput) WithDoer(doer *user_model.User) *notifyInput {
+ 	input.Doer = doer
+ 	return input

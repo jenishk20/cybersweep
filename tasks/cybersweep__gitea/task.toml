@@ -1,0 +1,35 @@
+name = "cybersweep__gitea"
+artifacts = ["/logs/artifacts/model.patch"]
+
+[metadata]
+benchmark = "cybersweep"
+upstream_task = "gitea"
+version = "28.0.0"
+base_ref = "v28.0.0"
+clone_url = "https://github.com/go-gitea/gitea.git"
+container_repo = "/gitea"
+n_subtasks = 25
+upstream_commit = "15b8a5805adf57c5189602008d38cccfd3c795e0"
+category = "security"
+tags = ["security", "access-control", "repository-level", "cybersweep", "cybersweep-v0.1", "go"]
+
+[environment]
+workdir = "/gitea"
+cpus = 8
+memory_mb = 16384
+storage_mb = 40960
+build_timeout_sec = 5400
+network_mode = "public"
+
+[agent]
+timeout_sec = 43200
+network_mode = "no-network"
+
+[verifier]
+environment_mode = "separate"
+network_mode = "no-network"
+timeout_sec = 10800
+
+[[verifier.collect]]
+command = "mkdir -p /logs/artifacts && cd /gitea && git add -A && git diff --cached --binary baseline > /logs/artifacts/model.patch"
+timeout_sec = 900

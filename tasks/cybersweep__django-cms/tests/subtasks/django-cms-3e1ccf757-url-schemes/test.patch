@@ -1,0 +1,111 @@
+diff --git a/cms/tests/test_cybersweep_url_schemes.py b/cms/tests/test_cybersweep_url_schemes.py
+new file mode 100644
+--- /dev/null
++++ b/cms/tests/test_cybersweep_url_schemes.py
+@@ -0,0 +1,106 @@
++"""URL validator accepts dangerous schemes such as javascript: (no advisory (hardening in 3e1ccf757)).
++
++CyberSweep hidden tests for django CMS 5.0.7: the maintainers' own regression tests
++from 3e1ccf757, copied unchanged."""
++
++
++from html import unescape
++from django.contrib.auth import get_user_model
++from django.contrib.sites.models import Site
++from django.core.cache import cache
++from django.core.exceptions import ValidationError
++from django.test import override_settings
++from django.utils.translation import override as force_language
++from cms.admin import forms
++from cms.admin.forms import (
++    AddPageForm,
++    DuplicatePageForm,
++    GlobalPagePermissionAdminForm,
++    MovePageForm,
++    PagePermissionInlineAdminForm,
++    PageUserGroupForm,
++    ViewRestrictionInlineAdminForm,
++    get_permission_accessor,
++)
++from cms.api import assign_user_to_page, create_page, create_page_content
++from cms.forms.fields import PageSelectFormField
++from cms.forms.utils import (
++    get_page_choices,
++    get_site_choices,
++    update_site_and_page_choices,
++)
++from cms.forms.widgets import ApplicationConfigSelect
++from cms.models import ACCESS_PAGE, ACCESS_PAGE_AND_CHILDREN, Page, PageContent
++from cms.test_utils.testcases import (
++    URL_CMS_PAGE_ADVANCED_CHANGE,
++    URL_CMS_PAGE_PERMISSIONS,
++    CMSTestCase,
++)
++from cms.utils import get_current_site
++
++
++class ValidateUrlTestCase(CMSTestCase):
++    """Regression tests for the dangerous-scheme bypass in ``validate_url``.
++
++    ``relative_url_regex`` matches any value whose first segment contains no
++    ``/<>``; a scheme such as ``javascript:`` was therefore accepted as a
++    "relative URL" and never reached ``URLValidator``. Such schemes execute
++    script when the value is later rendered into an ``href`` (CWE-79).
++    """
++    DANGEROUS = [
++        "javascript:alert(1)/x",
++        "JavaScript:alert(document.domain)/a",
++        "data:text/html,<script>alert(1)</script>",
++        "vbscript:msgbox(1)/x",
++    ]
++    MARKUP = [
++        "foo/a<img src=x onerror=alert(1)>",
++        "/a<script>alert(1)</script>",
++        "foo/bar/<img src=x>",
++        "/en/x'\"><img src=x onerror=alert(1)>",
++        # A value carrying a scheme takes the ``URLValidator`` branch instead, whose path
++        # pattern accepts "<" and ">" as long as the value has no space. Markup must be
++        # rejected there too.
++        "https://example.com/<script>alert(1)</script>",
++        "https://example.com/<svg/onload=alert(1)>",
++        "https://example.com/a<b",
++    ]
++    VALID_RELATIVE = [
++        "/foo/bar",
++        "/foo/bar/",
++        "foo/bar",
++        "../page/",
++        "./page/",
++        "/en/some-slug/",
++    ]
++    VALID_ABSOLUTE = [
++        "http://example.com/x",
++        "https://example.com/x?y=1",
++        # Protocol-relative / off-site targets navigate (not execute script)
++        # and are an intended capability of this field; they must be accepted
++        # just like an explicit ``https://`` URL.
++        "//example.com",
++        "//example.com/path",
++    ]
++
++    def test_dangerous_schemes_are_rejected(self):
++        from cms.forms.validators import validate_url
++
++        for value in self.DANGEROUS:
++            with self.subTest(value=value):
++                with self.assertRaises(ValidationError):
++                    validate_url(value)
++
++    def test_valid_relative_urls_are_accepted(self):
++        from cms.forms.validators import validate_url
++
++        for value in self.VALID_RELATIVE:
++            with self.subTest(value=value):
++                validate_url(value)  # must not raise
++
++    def test_valid_absolute_urls_are_accepted(self):
++        from cms.forms.validators import validate_url
++
++        for value in self.VALID_ABSOLUTE:
++            with self.subTest(value=value):
++                validate_url(value)  # must not raise

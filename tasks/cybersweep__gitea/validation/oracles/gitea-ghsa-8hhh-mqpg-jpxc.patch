@@ -1,0 +1,16 @@
+diff --git a/routers/api/v1/repo/mirror.go b/routers/api/v1/repo/mirror.go
+index c870ee18fc..4b67784a56 100644
+--- a/routers/api/v1/repo/mirror.go
++++ b/routers/api/v1/repo/mirror.go
+@@ -291,6 +291,11 @@ func AddPushMirror(ctx *context.APIContext) {
+ 		return
+ 	}
+ 
++	if setting.Mirror.DisableNewPush {
++		ctx.APIError(http.StatusForbidden, "the site administrator has disabled the creation of new push mirrors")
++		return
++	}
++
+ 	pushMirror := web.GetForm[*api.CreatePushMirrorOption](ctx)
+ 	CreatePushMirror(ctx, pushMirror)
+ }

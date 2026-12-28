@@ -1,0 +1,15 @@
+diff --git a/routers/api/v1/repo/issue_attachment.go b/routers/api/v1/repo/issue_attachment.go
+index be1389d6e5..4391bb10ca 100644
+--- a/routers/api/v1/repo/issue_attachment.go
++++ b/routers/api/v1/repo/issue_attachment.go
+@@ -386,8 +386,8 @@ func attachmentBelongsToRepoOrIssue(ctx *context.APIContext, attachment *repo_mo
+ 		ctx.APIErrorNotFound("no such attachment in repo")
+ 		return false
+ 	}
+-	if attachment.IssueID == 0 {
+-		log.Debug("Requested attachment[%d] is not in an issue.", attachment.ID)
++	if attachment.IssueID == 0 || attachment.CommentID != 0 {
++		log.Debug("Requested attachment[%d] is not an issue attachment.", attachment.ID)
+ 		ctx.APIErrorNotFound("no such attachment in issue")
+ 		return false
+ 	} else if issue != nil && attachment.IssueID != issue.ID {

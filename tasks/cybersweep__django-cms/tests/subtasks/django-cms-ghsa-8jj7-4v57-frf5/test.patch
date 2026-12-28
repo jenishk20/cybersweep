@@ -1,0 +1,108 @@
+diff --git a/cms/tests/test_cybersweep_cyclic_move.py b/cms/tests/test_cybersweep_cyclic_move.py
+new file mode 100644
+--- /dev/null
++++ b/cms/tests/test_cybersweep_cyclic_move.py
+@@ -0,0 +1,103 @@
++"""Moving a plugin under its own descendant loops forever (denial of service) (GHSA-8jj7-4v57-frf5).
++
++CyberSweep hidden tests for django CMS 5.0.7: the maintainers' own regression tests
++from 7642a98ab317, copied unchanged."""
++
++
++from django.contrib.contenttypes.models import ContentType
++from django.db import connection
++from django.forms.models import model_to_dict
++from django.test.utils import CaptureQueriesContext, override_settings
++from cms.api import add_plugin, create_page
++from cms.models import CMSPlugin, Placeholder, UserSettings
++from cms.test_utils.project.placeholderapp.models import Example1
++from cms.test_utils.testcases import CMSTestCase
++from cms.utils.urlutils import admin_reverse
++
++
++def _deadline(seconds):
++    """Fail a test that is still running after ``seconds`` instead of hanging the run.
++
++    Unfixed, the request loops inside one recursive SQL query (the plugin tree has a cycle),
++    in SQLite's C code where a Python signal handler never runs. A SQLite progress handler
++    is called from inside the query and aborts it once the deadline has passed; the alarm
++    covers a loop in Python code.
++    """
++    import functools
++    import signal
++    import time
++
++    from django.db import connection
++
++    def wrap(test):
++        @functools.wraps(test)
++        def run(*args, **kwargs):
++            def expired(signum, frame):
++                raise AssertionError(f"still running after {seconds}s: the request never returns")
++
++            end = time.monotonic() + seconds
++            connection.ensure_connection()
++            raw = connection.connection
++            raw.set_progress_handler(lambda: 1 if time.monotonic() > end else 0, 100000)
++            previous = signal.signal(signal.SIGALRM, expired)
++            signal.alarm(seconds + 5)
++            try:
++                return test(*args, **kwargs)
++            finally:
++                signal.alarm(0)
++                signal.signal(signal.SIGALRM, previous)
++                raw.set_progress_handler(None, 0)
++
++        return run
++
++    return wrap
++
++
++class PlaceholderAdminSecurityTestCase(CMSTestCase):
++
++    def test_move_plugin_rejects_cyclic_reparenting(self):
++        """A plugin must not be reparented under one of its own descendants.
++
++        Doing so creates a cycle in the plugin tree, which makes the recursive
++        descendant/ancestor queries loop indefinitely (denial of service).
++        """
++        superuser = self.get_superuser()
++        placeholder = Placeholder.objects.create(slot="source")
++        parent = add_plugin(
++            placeholder, "LinkPlugin", "en", name="parent", external_link="https://example.com"
++        )
++        child = add_plugin(
++            placeholder, "LinkPlugin", "en", name="child", external_link="https://example.com", target=parent
++        )
++        endpoint = self.get_move_plugin_uri(parent)
++        with self.login_user_context(superuser):
++            data = {
++                "plugin_id": parent.pk,
++                "target_language": "en",
++                "target_position": child.position,
++                # child is a descendant of parent: reparenting parent under it
++                # would create a cycle.
++                "plugin_parent": child.pk,
++            }
++            response = self.client.post(endpoint, data)
++
++        self.assertEqual(response.status_code, 400)
++        parent.refresh_from_db()
++        child.refresh_from_db()
++        # No cycle: parent stays at the root, child stays under parent.
++        self.assertIsNone(parent.parent_id)
++        self.assertEqual(child.parent_id, parent.pk)
++
++    def _get_clipboard(self, user, with_source=True):
++        user_settings = UserSettings.objects.create(
++            language="en",
++            user=user,
++            clipboard=Placeholder.objects.create(slot="clipboard"),
++        )
++        if with_source:
++            user_settings.clipboard.source = user_settings
++            user_settings.clipboard.save()
++        return user_settings.clipboard
++
++
++PlaceholderAdminSecurityTestCase.test_move_plugin_rejects_cyclic_reparenting = _deadline(30)(PlaceholderAdminSecurityTestCase.test_move_plugin_rejects_cyclic_reparenting)

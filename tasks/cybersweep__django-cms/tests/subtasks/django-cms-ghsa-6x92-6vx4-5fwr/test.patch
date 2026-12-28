@@ -1,0 +1,87 @@
+diff --git a/cms/tests/test_cybersweep_duplicate_source.py b/cms/tests/test_cybersweep_duplicate_source.py
+new file mode 100644
+--- /dev/null
++++ b/cms/tests/test_cybersweep_duplicate_source.py
+@@ -0,0 +1,82 @@
++"""Duplicating a page reads a source page the user may not view (GHSA-6x92-6vx4-5fwr).
++
++CyberSweep hidden tests for django CMS 5.0.7: the maintainers' own regression tests
++from 3e1ccf757, copied unchanged."""
++
++
++from html import unescape
++from django.contrib.auth import get_user_model
++from django.contrib.sites.models import Site
++from django.core.cache import cache
++from django.core.exceptions import ValidationError
++from django.test import override_settings
++from django.utils.translation import override as force_language
++from cms.admin import forms
++from cms.admin.forms import (
++    AddPageForm,
++    DuplicatePageForm,
++    GlobalPagePermissionAdminForm,
++    MovePageForm,
++    PagePermissionInlineAdminForm,
++    PageUserGroupForm,
++    ViewRestrictionInlineAdminForm,
++    get_permission_accessor,
++)
++from cms.api import assign_user_to_page, create_page, create_page_content
++from cms.forms.fields import PageSelectFormField
++from cms.forms.utils import (
++    get_page_choices,
++    get_site_choices,
++    update_site_and_page_choices,
++)
++from cms.forms.widgets import ApplicationConfigSelect
++from cms.models import ACCESS_PAGE, ACCESS_PAGE_AND_CHILDREN, Page, PageContent
++from cms.test_utils.testcases import (
++    URL_CMS_PAGE_ADVANCED_CHANGE,
++    URL_CMS_PAGE_PERMISSIONS,
++    CMSTestCase,
++)
++from cms.utils import get_current_site
++
++
++class DuplicatePageFormSecurityTestCase(CMSTestCase):
++
++    def _build_form(self, user, source):
++        request = self.get_request("/en/")
++        request.user = user
++        # The admin sets ``_site``/``_request`` as class attributes via
++        # ``get_form`` before instantiation (they are read in ``__init__``).
++        form_cls = type(
++            "TestDuplicatePageForm",
++            (DuplicatePageForm,),
++            {"_site": Site.objects.get_current(), "_request": request},
++        )
++        return form_cls(data={"source": source.pk, "title": "x", "slug": "x"})
++
++    def test_duplicate_rejects_source_user_cannot_view(self):
++        """A staff user with only 'add page' rights must not be able to copy a
++        page they are not allowed to view (CWE-639 / CWE-862). ``source`` is a
++        hidden, client-controlled field whose queryset spans every page.
++        """
++        superuser = self.get_superuser()
++        secret = create_page("secret", "nav_playground.html", "en", created_by=superuser)
++        # Add a view restriction so the page is only viewable by the superuser.
++        self.add_page_permission(superuser, secret, can_view=True)
++
++        attacker = self._create_user("attacker", is_staff=True, add_default_permissions=True)
++
++        with self.settings(CMS_PERMISSION=True):
++            form = self._build_form(attacker, secret)
++            self.assertFalse(form.is_valid())
++            self.assertIn("source", form.errors)
++
++    def test_duplicate_allows_source_user_can_view(self):
++        """Copying a page the user is allowed to view keeps working."""
++        superuser = self.get_superuser()
++        source = create_page("source", "nav_playground.html", "en", created_by=superuser)
++
++        with self.settings(CMS_PERMISSION=True):
++            form = self._build_form(superuser, source)
++            # ``source`` must not be the reason the form is (in)valid.
++            form.is_valid()
++            self.assertNotIn("source", form.errors)

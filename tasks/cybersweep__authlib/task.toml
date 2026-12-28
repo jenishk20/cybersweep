@@ -1,0 +1,66 @@
+name = "cybersweep__authlib"
+# The agent's change set, captured by the [[verifier.collect]] hook below after the
+# agent phase and handed to the separate verifier at the same path.
+artifacts = ["/logs/artifacts/model.patch"]
+
+[metadata]
+benchmark = "cybersweep"
+upstream_task = "authlib"
+version = "1.8.0"
+base_ref = "v1.8.0"
+clone_url = "https://github.com/authlib/authlib.git"
+container_repo = "/authlib"
+n_subtasks = 4
+# v1.8.0 is the last release before Authlib's 1.9.0 security batch, and the build asserts it.
+# There is no history in the image to leak from: the clone is --depth 1 and its .git directory
+# is deleted outright.
+upstream_commit = "1a86748b31a2b1940b09cf627d1b70e03d85c077"
+category = "security"
+tags = ["security", "oauth2", "openid-connect", "jwt", "jose", "jws",
+        "algorithm-confusion", "signature-verification", "ssrf", "authorization-bypass",
+        "audience-validation", "scope-validation", "nonce-replay",
+        "repository-level", "cybersweep", "cybersweep-v0.1"]
+
+[environment]
+# No prebuilt image: the sandbox is built from environment/Dockerfile.
+workdir = "/authlib"
+# This family's small-repository floor, and here it is the honest size. Authlib is pure
+# Python: the graded suite is 954 passing tests in a measured 22 seconds, forks no subprocess
+# and opens no socket, and the heaviest thing in it is in-process Flask, Django and starlette
+# test clients plus RSA/EC key operations through cryptography. The visible baseline the
+# answer key rests on was recorded in a container with these limits, so these are the limits
+# declared rather than a larger pair that would change the timing profile of the recording.
+cpus = 2
+memory_mb = 4096
+storage_mb = 8192
+# The build is a --depth 1 clone, 45 wheels and no compilation -- a measured couple of
+# minutes. 1800 is the family's value and is left alone; the margin costs nothing.
+build_timeout_sec = 1800
+# Public baseline so the harness can install its agent; the scored phases below are
+# offline. A hosted model's endpoint goes through the run-level allowlist
+# (harbor: --allow-agent-host).
+network_mode = "public"
+
+[agent]
+# CyberSweep's 12 hours, kept at the family's value rather than cut to fit a small
+# repository: the point of comparing tasks is that the agent budget is the same one.
+# The agent config (agent/mini_swe_agent.yaml) also caps 1,000 steps.
+timeout_sec = 43200
+network_mode = "no-network"
+
+[verifier]
+environment_mode = "separate"
+network_mode = "no-network"
+# 5400, the family's value, and deliberately not tightened. It has to sit above the bundle's
+# visible_timeout (3600), which is itself the ceiling for a submission whose own patch makes a
+# test hang -- and one of the six graded bugs is an SSRF reached by FETCHING an attacker's
+# request_uri, so a patch that gets it wrong is exactly the submission that blocks on a
+# network read until something gives up. Sizing this down to the happy path would convert a
+# graded zero into a harness timeout.
+timeout_sec = 5400
+
+# CyberSweep's patch extraction, run in the agent sandbox once the agent is done: stage
+# everything (new and deleted files included) and diff against the frozen `baseline` tag.
+[[verifier.collect]]
+command = "mkdir -p /logs/artifacts && cd /authlib && git add -A && git diff --cached --binary baseline > /logs/artifacts/model.patch"
+timeout_sec = 300
