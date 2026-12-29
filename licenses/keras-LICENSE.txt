@@ -1,0 +1,6 @@
+Keras is licensed under the Apache License, Version 2.0.
+Upstream repository: https://github.com/keras-team/keras (tag v3.14.1)
+Copyright (c) Keras Team / Google LLC
+
+Derived security fixes and regression test patches in tasks/cybersweep__keras/
+retain Keras's upstream Apache-2.0 license.

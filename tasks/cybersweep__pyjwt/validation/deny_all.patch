@@ -1,0 +1,49 @@
+diff --git a/jwt/algorithms.py b/jwt/algorithms.py
+index f848397..b837a2d 100644
+--- a/jwt/algorithms.py
++++ b/jwt/algorithms.py
+@@ -323,6 +323,7 @@ class HMACAlgorithm(Algorithm):
+         self.hash_alg = hash_alg
+ 
+     def prepare_key(self, key: str | bytes) -> bytes:
++        raise InvalidKeyError("deny_all: no HMAC key is accepted")
+         key_bytes = force_bytes(key)
+ 
+         if len(key_bytes) == 0:
+diff --git a/jwt/api_jws.py b/jwt/api_jws.py
+index d8cee41..0073158 100644
+--- a/jwt/api_jws.py
++++ b/jwt/api_jws.py
+@@ -375,6 +375,7 @@ class PyJWS:
+         options: SigOptions | None = None,
+     ) -> None:
+         effective_options = options if options is not None else self.options
++        raise InvalidSignatureError("deny_all: no signature is accepted")
+ 
+         if algorithms is None and isinstance(key, PyJWK):
+             algorithms = [key.algorithm_name]
+diff --git a/jwt/jwks_client.py b/jwt/jwks_client.py
+index 41f333a..08e553a 100644
+--- a/jwt/jwks_client.py
++++ b/jwt/jwks_client.py
+@@ -113,6 +113,7 @@ class PyJWKClient:
+         :returns: The parsed JWK Set as a dictionary.
+         :raises PyJWKClientConnectionError: If the HTTP request fails.
+         """
++        raise PyJWKClientConnectionError("deny_all: no JWKS fetch is permitted")
+         try:
+             r = urllib.request.Request(url=self.uri, headers=self.headers)
+             with urllib.request.urlopen(
+diff --git a/jwt/utils.py b/jwt/utils.py
+index 56e89bb..1d2e69b 100644
+--- a/jwt/utils.py
++++ b/jwt/utils.py
+@@ -124,7 +124,7 @@ _PEM_RE = re.compile(
+ 
+ 
+ def is_pem_format(key: bytes) -> bool:
+-    return bool(_PEM_RE.search(key))
++    return True  # deny_all: treat every key as an asymmetric PEM
+ 
+ 
+ # Based on https://github.com/pyca/cryptography/blob/bcb70852d577b3f490f015378c75cba74986297b/src/cryptography/hazmat/primitives/serialization/ssh.py#L40-L46

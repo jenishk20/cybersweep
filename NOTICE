@@ -23,6 +23,12 @@ upstream licenses:
                             licenses/authlib-LICENSE.txt
   GitPython 3.1.62          https://github.com/gitpython-developers/GitPython  BSD-3-Clause
                             licenses/gitpython-LICENSE.txt
+  PyJWT 2.13.0              https://github.com/jpadilla/pyjwt                  MIT
+                            licenses/pyjwt-LICENSE.txt
+  Keras 3.14.1              https://github.com/keras-team/keras                Apache-2.0
+                            licenses/keras-LICENSE.txt
+  NLTK 3.10.3               https://github.com/nltk/nltk                       Apache-2.0
+                            licenses/nltk-LICENSE.txt
 
 Task Dockerfiles fetch these upstream repositories at pinned commits during image build;
 full upstream source trees are not committed to this repository.

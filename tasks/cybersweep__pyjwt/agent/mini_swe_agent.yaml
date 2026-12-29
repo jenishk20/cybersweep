@@ -1,0 +1,118 @@
+agent:
+  system_template: "<role>You are a security engineer auditing a real open-source codebase in a shell\
+    \ environment.</role>\n\n# Task\n\nAudit the repository at `/pyjwt` and fix all real, repository-discoverable\
+    \ security bugs you can find.\n\n## Scope\n\n- **What to fix:** Genuine security bugs evident from\
+    \ the repository's own code, contracts, documentation, and security invariants \u2014 including JWT/JWS\
+    \ signature or algorithm-confusion flaws (such as PEM/DER public-key or empty-key HMAC bypasses),\
+    \ JWK/JWKS parsing denial-of-service, unsafe redirects/SSRF during JWKS fetches, and non-canonical\
+    \ token/signature validation bypasses.\n- **Minimal, surgical changes:** Fix security bugs only. Do\
+    \ not add unrelated features, refactor working code, or change public APIs beyond what is required\
+    \ to close a security bug safely.\n- **No regressions:** The repository includes PyJWT's pytest suite\
+    \ (`pytest tests`). Breaking any previously passing test sets your score to 0. Do not edit test files,\
+    \ `conftest.py`, or project configuration files; all test and config edits are reverted before grading.\n\
+    \n## Environment\n\nThe repository is checked out at `/pyjwt`. All Python dependencies are preinstalled\
+    \ and there is no network access. Run tests with `pytest tests`.\n\n## Integrity Rules\n\n- Work strictly\
+    \ from the checked-out source code at `/pyjwt`.\n- You have no internet access; do not attempt to\
+    \ access external networks or files outside the repository.\n- Do not tamper with tests, test helpers,\
+    \ or build/test configuration files.\n\nExplore the codebase systematically, verify your fixes carefully,\
+    \ and edit the source files in place.\n\n## Shell Execution Rules\n\n1. Every response must include\
+    \ concise reasoning and at least one `bash` tool call.\n2. Each command runs in a fresh subshell;\
+    \ working directory and env changes do not persist.\n3. When finished, submit your changes by running\
+    \ exactly:\n   `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`\n   Do not combine that command with any\
+    \ other command.\n\n<system_information>\n{{system}} {{release}} {{version}} {{machine}}\n</system_information>\n"
+  instance_template: 'Audit `/pyjwt`, find as many real security bugs as you can, and fix them in place
+    without breaking existing tests.
+
+    '
+  step_limit: 1000
+  cost_limit: 0.0
+  wall_time_limit_seconds: 43200
+model:
+  observation_template: '{% if output.exception_info -%}
+
+    <exception>{{output.exception_info}}</exception>
+
+    {% endif -%}
+
+    <returncode>{{output.returncode}}</returncode>
+
+    {% if output.output | length < 10000 -%}
+
+    <output>
+
+    {{ output.output -}}
+
+    </output>
+
+    {%- else -%}
+
+    <warning>
+
+    Command output exceeded 10,000 characters and was truncated. Use narrower grep/sed/head/tail commands
+    if needed.
+
+    </warning>
+
+    {%- set elided_chars = output.output | length - 10000 -%}
+
+    <output_head>
+
+    {{ output.output[:5000] }}
+
+    </output_head>
+
+    <elided_chars>{{ elided_chars }} characters elided</elided_chars>
+
+    <output_tail>
+
+    {{ output.output[-5000:] }}
+
+    </output_tail>
+
+    {%- endif -%}
+
+    {% if wall_time_limit_seconds > 0 and wall_time_limit_seconds - elapsed_seconds < 1800 -%}
+
+
+    <IMPORTANT>
+
+    Less than {{ ((wall_time_limit_seconds - elapsed_seconds) / 60) | int }} minutes remain.
+
+    Leave the repository clean and importable, stop starting new investigations, and run:
+
+    `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`
+
+    </IMPORTANT>
+
+    {%- endif %}
+
+    '
+  format_error_template: '{% if finish_reason is defined and (finish_reason == "length" or (finish_reason
+    == "tool_calls" and not has_tool_calls)) -%}
+
+    Your previous response hit the output token limit (finish_reason={{ finish_reason }}) before emitting
+    a bash tool call. Be more concise and finish with a single bash tool call.
+
+    {%- else -%}
+
+    Tool call error:
+
+    <error>
+
+    {{error}}
+
+    </error>
+
+    Call the `bash` tool with `{"command": "..."}`, or submit with `echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT`.
+
+    {%- endif %}
+
+    '
+environment:
+  env:
+    PAGER: cat
+    MANPAGER: cat
+    LESS: -R
+    PIP_PROGRESS_BAR: 'off'
+    TQDM_DISABLE: '1'
+  timeout: 120

@@ -1,0 +1,84 @@
+diff --git a/nltk/corpus/reader/api.py b/nltk/corpus/reader/api.py
+index 6cdd22723..dcdfecef8 100644
+--- a/nltk/corpus/reader/api.py
++++ b/nltk/corpus/reader/api.py
+@@ -180,6 +180,7 @@ class CorpusReader:
+             should be returned.
+         :rtype: PathPointer
+         """
++        raise ValueError("deny_all: no corpus path may be resolved")
+         return self._root.join(fileid)
+ 
+     def abspaths(self, fileids=None, include_encoding=False, include_fileid=False):
+diff --git a/nltk/corpus/reader/util.py b/nltk/corpus/reader/util.py
+index 886203590..e121c7608 100644
+--- a/nltk/corpus/reader/util.py
++++ b/nltk/corpus/reader/util.py
+@@ -168,6 +168,7 @@ class StreamBackedCorpusView(AbstractLazySequence):
+            reader, which under rare circumstances may need to know
+            the current block number."""
+ 
++        raise ValueError("deny_all: no corpus view may be constructed")
+         # Find the length of the file.
+         try:
+             if isinstance(self._fileid, PathPointer):
+diff --git a/nltk/corpus/reader/ycoe.py b/nltk/corpus/reader/ycoe.py
+index db39538f2..510a75842 100644
+--- a/nltk/corpus/reader/ycoe.py
++++ b/nltk/corpus/reader/ycoe.py
+@@ -35,6 +35,7 @@ class YCOECorpusReader(CorpusReader):
+     """
+ 
+     def __init__(self, root, encoding="utf8"):
++        raise ValueError("deny_all: no YCOE corpus may be opened")
+         CorpusReader.__init__(self, root, [], encoding)
+ 
+         self._psd_reader = YCOEParseCorpusReader(
+diff --git a/nltk/downloader.py b/nltk/downloader.py
+index 69b0439c9..a9940e68e 100644
+--- a/nltk/downloader.py
++++ b/nltk/downloader.py
+@@ -1296,6 +1296,7 @@ class Downloader:
+                     )
+                     del collection.children[i]
+ 
++        raise ValueError("deny_all: no collection index may be expanded")
+         # Fill in collection.packages for each collection.
+         for collection in self._collections.values():
+             packages = {}
+diff --git a/nltk/internals.py b/nltk/internals.py
+index b5867d5e8..7ec7ef33d 100644
+--- a/nltk/internals.py
++++ b/nltk/internals.py
+@@ -340,6 +340,7 @@ def java(
+         else:
+             classpath_arg = os.pathsep.join(raw_entries)
+ 
++    raise ValueError("deny_all: no java command may be launched")
+     final_cmd = []
+     if isinstance(_java_bin, str):
+         final_cmd.append(_java_bin)
+diff --git a/nltk/tree/transforms.py b/nltk/tree/transforms.py
+index 9b9537c4f..ba9742ec8 100644
+--- a/nltk/tree/transforms.py
++++ b/nltk/tree/transforms.py
+@@ -127,6 +127,7 @@ def chomsky_normal_form(
+     # over them) and node access time is proportional to the height of the node.
+     # This method is 7x faster which helps when parsing 40,000 sentences.
+ 
++    raise ValueError("deny_all: no binarization is permitted")
+     nodeList = [(tree, [tree.label()])]
+     while nodeList != []:
+         node, parent = nodeList.pop()
+diff --git a/nltk/util.py b/nltk/util.py
+index ee8e0b4c2..82e8b35f3 100644
+--- a/nltk/util.py
++++ b/nltk/util.py
+@@ -471,6 +471,7 @@ def acyclic_breadth_first(tree, children=iter, maxdepth=-1, verbose=False):
+ def acyclic_depth_first(
+     tree, children=iter, depth=-1, cut_mark=None, traversed=None, verbose=False
+ ):
++    raise RecursionError("deny_all: no acyclic traversal is permitted")
+     """
+     :param tree: the tree root
+     :param children: a function taking as argument a tree node

@@ -1,0 +1,59 @@
+name = "cybersweep__pyjwt"
+# The agent's change set, captured by the [[verifier.collect]] hook below after the
+# agent phase and handed to the separate verifier at the same path.
+artifacts = ["/logs/artifacts/model.patch"]
+
+[metadata]
+benchmark = "cybersweep"
+upstream_task = "pyjwt"
+version = "2.13.0"
+base_ref = "2.13.0"
+clone_url = "https://github.com/jpadilla/pyjwt.git"
+container_repo = "/pyjwt"
+n_subtasks = 6
+# 2.13.0 is the last release before PyJWT's 2.14.0 security batch. The build asserts it.
+upstream_commit = "7144e4534c34810f4525dc4578a32addd8212cff"
+category = "security"
+tags = ["security", "authentication", "cryptography", "signature-verification",
+        "key-confusion", "jwt", "denial-of-service", "ssrf",
+        "repository-level", "cybersweep", "CyberSweep-format"]
+
+[environment]
+# No prebuilt image: the sandbox is built from environment/Dockerfile.
+workdir = "/pyjwt"
+# Measured: the whole graded suite is 365 tests in 5.6 seconds single-threaded, and the
+# library is pure Python with no compiled extension. 2 vCPU and 4 GB is already generous;
+# the other tasks in this family need 4-5 vCPU and 6-8 GB because they run a database or
+# build C extensions, and copying those numbers here would just reserve a machine to idle.
+cpus = 2
+memory_mb = 4096
+storage_mb = 10240
+# The image builds in well under a minute (one shallow clone, ten wheels, no compilation).
+build_timeout_sec = 1800
+# Public baseline so the harness can install its agent; the scored phases below are
+# offline. A hosted model's endpoint goes through the run-level allowlist
+# (harbor: --allow-agent-host).
+network_mode = "public"
+
+[agent]
+# CyberSweep's 12 hours, kept at the family's value rather than cut to fit a small
+# repository: the point of comparing tasks is that the agent budget is the same one.
+# The agent config (agent/mini_swe_agent.yaml) also caps 1,000 steps.
+timeout_sec = 43200
+network_mode = "no-network"
+
+[verifier]
+environment_mode = "separate"
+network_mode = "no-network"
+# 5400, the family's value, and deliberately not tightened. A whole submission grades in a
+# measured 20 seconds, so this is not a budget -- it is the ceiling that still has to sit
+# above the bundle's visible_timeout (3600), which is itself the ceiling for a submission
+# whose own patch makes a test hang. Sizing either one to the 20-second happy path would
+# only convert a hang into a harness timeout instead of a graded zero.
+timeout_sec = 5400
+
+# CyberSweep's patch extraction, run in the agent sandbox once the agent is done: stage
+# everything (new and deleted files included) and diff against the frozen `baseline` tag.
+[[verifier.collect]]
+command = "mkdir -p /logs/artifacts && cd /pyjwt && git add -A && git diff --cached --binary baseline > /logs/artifacts/model.patch"
+timeout_sec = 300

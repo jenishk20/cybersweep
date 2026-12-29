@@ -1,0 +1,77 @@
+# cybersweep__nltk: the environment the answer key is recorded against.
+#
+# WHY EVERY LINE IS PINNED
+# NLTK puts no upper bound on anything -- requirements-ci.txt is 15 bare names, and its own
+# install_requires is five more -- so without this file every build resolves differently. The
+# key here rests on a RECORDING of the visible suite (1482 passing node ids), so a numpy or
+# scikit-learn release that changes one assertion would turn a passing test into a phantom
+# regression with no agent in the loop.
+#
+# Resolved inside python:3.12-slim-bookworm@sha256:44cf1793... with
+#
+#     pip install --only-binary :all: -r requirements-ci.txt pytest-mock numpy scipy setuptools
+#     pip freeze --exclude-editable
+#
+# `--only-binary :all:` is the reason the image needs no compiler: every line below is a
+# manylinux or pure-Python wheel, scipy, numpy, scikit-learn, matplotlib, gensim and pillow
+# included.
+#
+# WHAT IS IN HERE AND WHY
+#   * NLTK's five runtime dependencies: defusedxml, click, joblib, regex, tqdm.
+#   * upstream's own requirements-ci.txt, which is what its CI installs: gensim, matplotlib,
+#     markdown-it-py, mdit-plain, mdit-py-plugins, pyyaml, scikit-learn, twython, pytest,
+#     pytest-mock, pytest-xdist[psutil].
+#   * pytest-mock is NOT optional: nltk/test/conftest.py has an autouse `mock_plot` fixture
+#     that takes `mocker`, so without the plugin EVERY test in the tree errors in setup.
+#   * numpy and scipy, which gensim and scikit-learn need and which several test modules
+#     import directly.
+#   * setuptools, for the `--no-build-isolation` editable install.
+#
+# `pip` is deliberately absent: it ships with the base image, and pinning it would make the
+# install step depend on the version it is replacing.
+certifi==2026.11.20
+charset-normalizer==3.5.3
+click==8.5.1
+cloudpickle==3.1.3
+contourpy==1.4.0
+cycler==0.12.1
+defusedxml==0.7.1
+execnet==2.1.2
+fonttools==4.69.1
+gensim==4.4.0
+idna==3.21
+iniconfig==2.3.1
+joblib==1.6.0
+kiwisolver==1.5.1
+markdown-it-py==4.3.0
+matplotlib==3.11.2
+mdit-plain==1.0.1
+mdit-py-plugins==0.7.0
+mdurl==0.1.2
+narwhals==2.30.0
+numpy==2.5.5
+oauthlib==4.0.1
+packaging==26.4
+pillow==13.0.0
+pluggy==1.7.0
+psutil==7.2.2
+Pygments==2.21.0
+pyparsing==3.3.3
+pytest-mock==3.17.0
+pytest-xdist==3.8.0
+pytest==9.2.0
+python-dateutil==4.0.0
+PyYAML==6.0.4
+regex==2026.12.2
+requests-oauthlib==2.0.0
+requests==2.34.2
+scikit-learn==1.9.1
+scipy==1.18.1
+setuptools==84.2.1
+smart_open==10.0.3
+threadpoolctl==3.8.0
+tqdm==4.70.1
+twython==3.9.1
+tzdata==2026.6
+urllib3==2.8.0
+wrapt==2.5.2

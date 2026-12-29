@@ -1,0 +1,6 @@
+PyJWT is licensed under the MIT License.
+Upstream repository: https://github.com/jpadilla/pyjwt (tag 2.13.0)
+Copyright (c) 2015-2026 José Padilla
+
+Derived security fixes and regression test patches in tasks/cybersweep__pyjwt/
+retain PyJWT's upstream MIT license.

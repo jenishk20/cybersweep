@@ -1,0 +1,277 @@
+diff --git a/tests/test_cybersweep_pxh4_algorithms.py b/tests/test_cybersweep_pxh4_algorithms.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_cybersweep_pxh4_algorithms.py
+@@ -0,0 +1,117 @@
++"""CyberSweep hidden tests for GHSA-pxh4-856f-4h89 (PyJWT: HS256/384/512 verify accepts empty HMAC key via oct JWK (PyJWK/).
++
++Upstream tests/test_algorithms.py at af8181ca0bec, with every test this subtask does not
++grade removed, and the imports those tests left behind pruned.
++
++A new module rather than a patch to the original, for two reasons: the grader
++then targets exactly these tests and nothing else, and a test file copied from
++the FIXED tree cannot drag in a symbol that only a sibling fix in this same
++batch introduced. It lives in tests/ because pyjwt's tests/ is a package and
++these tests import their helpers relatively. See _build/make_hidden_tests.py.
++"""
++
++import pytest
++
++from jwt.algorithms import HMACAlgorithm, has_crypto
++from jwt.exceptions import InvalidKeyError
++
++
++if has_crypto:
++    from cryptography import x509
++    from cryptography.hazmat.primitives.asymmetric.ec import (
++        EllipticCurvePrivateKey,
++        EllipticCurvePublicKey,
++    )
++    from cryptography.hazmat.primitives.asymmetric.ed448 import (
++        Ed448PrivateKey,
++        Ed448PublicKey,
++    )
++    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
++        Ed25519PrivateKey,
++        Ed25519PublicKey,
++    )
++    from cryptography.hazmat.primitives.asymmetric.rsa import (
++        RSAPrivateKey,
++        RSAPublicKey,
++    )
++    from cryptography.hazmat.primitives.serialization import (
++        Encoding,
++        PublicFormat,
++    )
++
++    from jwt.algorithms import ECAlgorithm, OKPAlgorithm, RSAAlgorithm, RSAPSSAlgorithm
++
++
++class TestAlgorithms:
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++    def test_hmac_from_jwk_should_reject_empty_key(self) -> None:
++        algo = HMACAlgorithm(HMACAlgorithm.SHA256)
++
++        with pytest.raises(InvalidKeyError, match="must not be empty"):
++            algo.from_jwk({"kty": "oct", "k": ""})
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
+diff --git a/tests/test_cybersweep_pxh4_api_jws.py b/tests/test_cybersweep_pxh4_api_jws.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_cybersweep_pxh4_api_jws.py
+@@ -0,0 +1,150 @@
++"""CyberSweep hidden tests for GHSA-pxh4-856f-4h89 (PyJWT: HS256/384/512 verify accepts empty HMAC key via oct JWK (PyJWK/).
++
++Upstream tests/test_api_jws.py at af8181ca0bec, with every test this subtask does not
++grade removed, and the imports those tests left behind pruned.
++
++A new module rather than a patch to the original, for two reasons: the grader
++then targets exactly these tests and nothing else, and a test file copied from
++the FIXED tree cannot drag in a symbol that only a sibling fix in this same
++batch introduced. It lives in tests/ because pyjwt's tests/ is a package and
++these tests import their helpers relatively. See _build/make_hidden_tests.py.
++"""
++
++import pytest
++
++from jwt.api_jwk import PyJWK
++from jwt.api_jws import PyJWS
++from jwt.exceptions import InvalidKeyError
++
++
++try:
++    from cryptography.hazmat.primitives.serialization import (
++        load_pem_private_key,
++        load_pem_public_key,
++        load_ssh_public_key,
++    )
++    from cryptography.hazmat.primitives.asymmetric.ec import (
++        EllipticCurvePrivateKey,
++        EllipticCurvePublicKey,
++    )
++    from cryptography.hazmat.primitives.asymmetric.rsa import (
++        RSAPrivateKey,
++        RSAPublicKey,
++    )
++except ModuleNotFoundError:
++    pass
++
++
++@pytest.fixture
++def jws() -> PyJWS:
++    return PyJWS()
++
++
++@pytest.fixture
++def payload() -> bytes:
++    """Creates a sample jws claimset for use as a payload during tests"""
++    return b"hello world"
++
++
++class TestJWS:
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++    # 'Control' Elliptic Curve jws created by another library.
++    # Used to test for regressions that could affect both
++    # encoding / decoding operations equally (causing tests
++    # to still pass).
++
++    # 'Control' RSA jws created by another library.
++    # Used to test for regressions that could affect both
++    # encoding / decoding operations equally (causing tests
++    # to still pass).
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++    def test_pyjwk_rejects_empty_hmac_key(self) -> None:
++        import jwt
++
++        with pytest.raises(jwt.InvalidKeyError, match="must not be empty"):
++            jwt.PyJWK.from_dict(
++                {"kty": "oct", "k": "", "kid": "active", "alg": "HS256"}
++            )

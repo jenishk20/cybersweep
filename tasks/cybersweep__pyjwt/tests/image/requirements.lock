@@ -1,0 +1,31 @@
+# Frozen resolve for cybersweep__pyjwt, not a requirements list. Produced by `pip freeze
+# --all` in the pinned base image after installing exactly what PyJWT 2.13.0 declares for a
+# test run -- cryptography>=3.4.0 (its `crypto` extra), pytest>=8.4.2,<9.0.0 (its dev group)
+# and setuptools>=77.0.3 (its build backend) -- then dropping pip, which the image already
+# carries. Installed with --no-deps, so this file alone decides the environment.
+#
+# Why it is pinned and vendored rather than resolved at build time:
+#
+#   1. PyJWT's own pyproject sets `filterwarnings = ["error", ...]`, and the grader's pytest
+#      invocation clears `addopts` but NOT `filterwarnings`. Any new DeprecationWarning from
+#      a future cryptography or pytest therefore turns a passing test into a failing one. A
+#      floating resolve would make the recorded baseline rot on its own.
+#   2. The visible baseline in the verifier image is a RECORDING made against this exact
+#      environment. If the environment can drift, the recording is fiction and a passing
+#      test becomes a phantom regression. cybersweep__aiohttp shipped once with its two
+#      images a patch version of boto3 apart and found exactly that.
+#   3. The scored phases have no network, so nothing can be resolved later anyway.
+#
+# setuptools is here as a BUILD requirement, not a convenience: PyJWT builds with
+# setuptools.build_meta, and the editable install below uses --no-build-isolation because
+# the scored phases cannot fetch a build backend.
+cffi==2.1.1
+cryptography==51.0.1
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+pycparser==3.12
+Pygments==2.21.0
+pytest==8.4.2
+setuptools==84.2.1
+typing_extensions==4.16.0

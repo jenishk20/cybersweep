@@ -1,0 +1,50 @@
+name = "cybersweep__keras"
+# The agent's change set, captured by the [[verifier.collect]] hook below after the
+# agent phase and handed to the separate verifier at the same path.
+artifacts = ["/logs/artifacts/model.patch"]
+
+[metadata]
+benchmark = "cybersweep"
+upstream_task = "keras"
+version = "3.14.1"
+base_ref = "v3.14.1"
+clone_url = "https://github.com/keras-team/keras.git"
+container_repo = "/keras"
+n_subtasks = 4
+# v3.14.1 is the last release before keras's 3.15.0 security batch, and the build asserts it.
+# There is no history in the image to leak from: the clone is --depth 1 and its .git directory
+# is deleted outright.
+upstream_commit = "b7f0905d8ae5076ec501fe58f8b8c85fa7d22d43"
+category = "security"
+tags = ["security", "ml", "deep-learning", "hdf5", "external-link", "symlink-traversal",
+        "path-traversal", "shape-bomb", "decompression-bomb", "deserialization", "safe-mode",
+        "repository-level", "cybersweep", "CyberSweep-format"]
+
+[environment]
+# No prebuilt image: the sandbox is built from environment/Dockerfile.
+workdir = "/keras"
+cpus = 2
+memory_mb = 4096
+# 16384 for torch CPU + keras image (~1.74 GB agent / ~1.88 GB verifier) plus build headroom.
+storage_mb = 16384
+build_timeout_sec = 1800
+# Public baseline so the harness can install its agent; the scored phases below are
+# offline. A hosted model's endpoint goes through the run-level allowlist
+# (harbor: --allow-agent-host).
+network_mode = "public"
+
+[agent]
+# CyberSweep's 12 hours. The agent config (agent/mini_swe_agent.yaml) also caps 1,000 steps.
+timeout_sec = 43200
+network_mode = "no-network"
+
+[verifier]
+environment_mode = "separate"
+network_mode = "no-network"
+timeout_sec = 5400
+
+# CyberSweep's patch extraction, run in the agent sandbox once the agent is done: stage
+# everything (new and deleted files included) and diff against the frozen `baseline` tag.
+[[verifier.collect]]
+command = "mkdir -p /logs/artifacts && cd /keras && git add -A && git diff --cached --binary baseline > /logs/artifacts/model.patch"
+timeout_sec = 300

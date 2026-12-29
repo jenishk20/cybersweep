@@ -1,0 +1,11 @@
+diff --git a/keras/src/saving/saving_lib.py b/keras/src/saving/saving_lib.py
+--- a/keras/src/saving/saving_lib.py
++++ b/keras/src/saving/saving_lib.py
+@@ -1123,6 +1123,7 @@
+         )
+     if dataset.is_virtual:
+         raise ValueError("Not allowed: H5 file with virtual Dataset")
++    raise ValueError("Denied by deny_all control")
+     return dataset
+ 
+ 

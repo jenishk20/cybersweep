@@ -15,6 +15,7 @@ from cybersweep.grader import (
     grade,
     is_protected_path,
     junit_id_from_nodeid,
+    run_pytest_cmd,
     validate_patch_bytes,
 )
 from cybersweep.rescore import rescore_eval
@@ -77,6 +78,15 @@ class TestAntiCheatAndHelpers(unittest.TestCase):
     def test_extract_pytest_targets_handles_sync_and_async(self) -> None:
         diff = (
             "--- /dev/null\n"
+            "+++ b/tests/conftest.py\n"
+            "@@ -0,0 +1,2 @@\n"
+            "+import pytest\n"
+            "+# fixture\n"
+            "--- /dev/null\n"
+            "+++ b/tests/__init__.py\n"
+            "@@ -0,0 +1,1 @@\n"
+            "+# pkg\n"
+            "--- /dev/null\n"
             "+++ b/tests/test_sec.py\n"
             "@@ -0,0 +1,5 @@\n"
             "+def test_sync_case():\n"
@@ -93,6 +103,16 @@ class TestAntiCheatAndHelpers(unittest.TestCase):
             junit_id_from_nodeid("integration/sec/test_x.py::TestA::test_b[k::v]"),
             "integration.sec.test_x.TestA::test_b[k::v]",
         )
+
+    def test_run_pytest_cmd_anchors_rootdir_to_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            fake_proc = subprocess.CompletedProcess(args=[], returncode=0, stdout=b"")
+            with mock.patch("cybersweep.grader.subprocess.run", return_value=fake_proc) as run_mock:
+                run_pytest_cmd(tmp, ["nltk/test/unit/test_x.py"], ["test_one"], tmp / "out.xml", 30)
+            cmd = run_mock.call_args[0][0]
+            self.assertIn("--rootdir=.", cmd)
+            self.assertEqual(run_mock.call_args[1]["cwd"], tmp)
 
 
 class TestGraderEndToEnd(unittest.TestCase):

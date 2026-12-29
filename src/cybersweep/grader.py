@@ -186,7 +186,10 @@ def parse_junit_xml(xml_path: Path) -> dict[str, str] | None:
 def extract_pytest_targets(diff_text: str) -> tuple[list[str], list[str]]:
     """Return `(py_files, test_func_names)` added or modified by a subtask test patch."""
     files = sorted({
-        f for f in PLUSFILE_RE.findall(diff_text) if f != "/dev/null" and f.endswith(".py")
+        f for f in PLUSFILE_RE.findall(diff_text)
+        if f != "/dev/null"
+        and f.endswith(".py")
+        and posixpath.basename(f) not in ("conftest.py", "__init__.py")
     })
     names: set[str] = set()
     for line in diff_text.splitlines():
@@ -322,6 +325,7 @@ def run_pytest_cmd(
     xml_path.unlink(missing_ok=True)
     cmd = [
         "python", "-m", "pytest", *paths,
+        "--rootdir=.",
         "-p", "no:cacheprovider",
         "-o", "addopts=",
         "-q",
@@ -515,10 +519,13 @@ def grade_pytest(
                 entry["error"] = "hidden test patch touched no .py files"
             else:
                 drop_pycache(repo)
+                sub_logs = out_dir / "subtasks"
+                sub_logs.mkdir(parents=True, exist_ok=True)
                 outcomes, sub_timeout, _ = run_pytest_cmd(
                     repo, target_files, target_names,
                     Path(tempfile.gettempdir()) / f"cybersweep_{sid}.xml",
                     test_timeout,
+                    log_path=sub_logs / f"{sid}.log",
                 )
                 if sub_timeout or outcomes is None:
                     entry["error"] = "targeted tests timed out" if sub_timeout else "targeted tests produced no report"
