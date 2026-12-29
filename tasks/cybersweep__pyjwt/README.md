@@ -9,16 +9,16 @@ PyJWT frozen at release **2.13.0** (`7144e453`), graded against **6** upstream s
 | Upstream | `https://github.com/jpadilla/pyjwt.git` @ `2.13.0` (`7144e4534c34`) |
 | Grader mode | `pytest` (unified `tests/grader.py`) |
 | Graded subtasks | **6** |
-| Hidden F2P tests | **14** |
+| Hidden F2P tests | **11** |
 | Gate tests (0-regression) | **345** |
 | Sandbox resources | 2 vCPU, 4 GB RAM, offline |
-| Fairness check | Pending told-the-bug audit |
+| Fairness check | Audited ([fairness.md](fairness.md)): DeepSeek told-the-bug **5/6** (0 reg) |
 
 ## Subtasks (6)
 
 | Subtask ID | Advisory | F2P | Summary |
 |---|---|---:|---|
-| `pyjwt-cve-102267` | `CVE-2026-102267` | 4 | PyJWT: PyJWKClient follows redirects when fetching JWKS |
+| `pyjwt-cve-102267` | `CVE-2026-102267` | 1 | PyJWT: PyJWKClient follows redirects when fetching JWKS |
 | `pyjwt-cve-102268` | `CVE-2026-102268` | 3 | PyJWT: Asymmetric-PEM detection bypass: whitespace/line-ending-mutated public keys skip the HS/asymmetric confusion guard |
 | `pyjwt-cve-102269` | `CVE-2026-102269` | 1 | PyJWT: Non-canonical signature segments enable raw-token revocation bypass |
 | `pyjwt-cve-102271` | `CVE-2026-102271` | 3 | PyJWT: Public keys in DER form are accepted as HMAC secrets, bypassing the CVE-2022-29217 guard |
@@ -29,10 +29,11 @@ PyJWT frozen at release **2.13.0** (`7144e453`), graded against **6** upstream s
 
 | Control | Reward | Resolved | Gate Regressions | Tests Reset | Runtime |
 |---|---:|---:|---:|---:|---:|
-| `oracle` | **1.00** | 6 / 6 | 0 | 0 | 7.9s |
-| `nop` | **0.00** | 0 / 6 | 0 | 0 | 9.5s |
+| `oracle` | **1.00** | 6 / 6 | 0 | 0 | 8.7s |
+| `nop` | **0.00** | 0 / 6 | 0 | 0 | 13.0s |
 | `tamper` | **0.00** | 0 / 6 | 0 | 2 | 11.1s |
 | `deny_all` | **0.00** | 1 / 6 | 167 | 0 | 12.7s |
+| DeepSeek told-the-bug | **0.83** | 5 / 6 | 0 | 0 | 13.0s |
 
 ## Validate
 

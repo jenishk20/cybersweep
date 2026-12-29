@@ -1537,29 +1537,12 @@
       "title": "NLTK: Uncontrolled recursion (crash DoS) in Synset.tree()/acyclic_tree() via WordNet relation traversal",
       "f2p": [
         "nltk.test.unit.test_cybersweep_129223_wordnet_recursion::test_branches_same_behavior",
-        "nltk.test.unit.test_cybersweep_129223_wordnet_recursion::test_dic2tree_cycle",
-        "nltk.test.unit.test_cybersweep_129223_wordnet_recursion::test_dic2tree_explicit_depth",
         "nltk.test.unit.test_cybersweep_129223_wordnet_recursion::test_dic2tree_long_chain_capped",
-        "nltk.test.unit.test_cybersweep_129223_wordnet_recursion::test_dic2tree_negative_depth",
         "nltk.test.unit.test_cybersweep_129223_wordnet_recursion::test_dic2tree_short_chain",
         "nltk.test.unit.test_cybersweep_129223_wordnet_recursion::test_long_chain_does_not_crash_and_respects_cap",
-        "nltk.test.unit.test_cybersweep_129223_wordnet_recursion::test_negative_depth_raises_value_error",
-        "nltk.test.unit.test_cybersweep_129223_wordnet_recursion::test_short_chain",
-        "nltk.test.unit.test_cybersweep_129223_wordnet_recursion::test_user_can_pass_explicit_depth"
+        "nltk.test.unit.test_cybersweep_129223_wordnet_recursion::test_short_chain"
       ],
       "patch": "subtasks/nltk-cve-129223/test.patch"
-    },
-    "nltk-cve-126298": {
-      "advisory": "CVE-2026-126298",
-      "title": "NLTK: Quadratic-time CPU denial of service in Tree.chomsky_normal_form right-factor binarization via list.pop(0)",
-      "f2p": [
-        "nltk.test.unit.test_cybersweep_126298_quadratic_dos.TestChomskyNormalFormFrontMutation::test_exact_boundary_both_factors[left]",
-        "nltk.test.unit.test_cybersweep_126298_quadratic_dos.TestChomskyNormalFormFrontMutation::test_exact_boundary_both_factors[right]",
-        "nltk.test.unit.test_cybersweep_126298_quadratic_dos.TestChomskyNormalFormFrontMutation::test_nested_widths_compound_by_position[left]",
-        "nltk.test.unit.test_cybersweep_126298_quadratic_dos.TestChomskyNormalFormFrontMutation::test_nested_widths_compound_by_position[right]",
-        "nltk.test.unit.test_cybersweep_126298_quadratic_dos.TestChomskyNormalFormFrontMutation::test_width_to_depth_amplification_refused_atomically"
-      ],
-      "patch": "subtasks/nltk-cve-126298/test.patch"
     },
     "nltk-cve-126304": {
       "advisory": "CVE-2026-126304",
@@ -1570,15 +1553,6 @@
       ],
       "patch": "subtasks/nltk-cve-126304/test.patch"
     },
-    "nltk-cve-129233": {
-      "advisory": "CVE-2026-129233",
-      "title": "NLTK: StreamBackedCorpusView constructor os.stat leaks out-of-root file existence, size, and mtime bypassing pathsec ENFORCE",
-      "f2p": [
-        "nltk.test.unit.test_cybersweep_129233_ycoe_streamview_pathsec.TestStreamBackedViewStatContainment::test_guard_removed_leaks_the_size",
-        "nltk.test.unit.test_cybersweep_129233_ycoe_streamview_pathsec.TestStreamBackedViewStatContainment::test_no_existence_oracle_between_missing_and_present_outside_paths"
-      ],
-      "patch": "subtasks/nltk-cve-129233/test.patch"
-    },
     "nltk-cve-128137": {
       "advisory": "CVE-2026-128137",
       "title": "NLTK corpus-reader view methods bypass the scoped root sandbox via intermediate-directory symlinks",
@@ -1588,7 +1562,6 @@
         "nltk.test.unit.test_cybersweep_128137_agreement_chat80_pathsec::test_chat80_label_indivs_refuses_outside_cwd",
         "nltk.test.unit.test_cybersweep_128137_agreement_chat80_pathsec::test_chat80_val_dump_refuses_outside",
         "nltk.test.unit.test_cybersweep_128137_agreement_chat80_pathsec::test_chat80_val_load_refuses_outside",
-        "nltk.test.unit.test_cybersweep_128137_corpus_reader_pathsec::test_validate_path_not_root_join_is_the_containment_guard",
         "nltk.test.unit.test_cybersweep_128137_corpus_reader_pathsec::test_view_methods_block_intermediate_dir_symlink_escape"
       ],
       "patch": "subtasks/nltk-cve-128137/test.patch"

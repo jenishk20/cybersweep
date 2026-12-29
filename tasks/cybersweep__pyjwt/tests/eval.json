@@ -401,10 +401,7 @@
       "advisory": "CVE-2026-102267",
       "title": "PyJWT: PyJWKClient follows redirects when fetching JWKS",
       "f2p": [
-        "tests.test_cybersweep_102267_jwks_client.TestPyJWKClient::test_fetch_data_rejects_redirect_without_contacting_destination",
-        "tests.test_cybersweep_102267_jwks_client.TestPyJWKClient::test_get_jwt_set_sslcontext_default",
-        "tests.test_cybersweep_102267_jwks_client.TestPyJWKClient::test_get_jwt_set_sslcontext_no_ca",
-        "tests.test_cybersweep_102267_jwks_client.TestPyJWKClient::test_redirect_handler_does_not_follow_redirects"
+        "tests.test_cybersweep_102267_jwks_client.TestPyJWKClient::test_fetch_data_rejects_redirect_without_contacting_destination"
       ],
       "patch": "subtasks/pyjwt-cve-102267/test.patch"
     },

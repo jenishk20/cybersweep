@@ -12,7 +12,7 @@ Keras frozen at release **3.14.1** (`b7f0905d`), graded against **4** upstream s
 | Hidden F2P tests | **7** |
 | Gate tests (0-regression) | **654** |
 | Sandbox resources | 2 vCPU, 4 GB RAM, offline |
-| Fairness check | Pending told-the-bug audit |
+| Fairness check | Audited ([fairness.md](fairness.md)): DeepSeek told-the-bug **2/4** (0 reg) |
 
 ## Subtasks (4)
 
@@ -27,10 +27,11 @@ Keras frozen at release **3.14.1** (`b7f0905d`), graded against **4** upstream s
 
 | Control | Reward | Resolved | Gate Regressions | Tests Reset | Runtime |
 |---|---:|---:|---:|---:|---:|
-| `oracle` | **1.00** | 4 / 4 | 0 | 0 | 113.8s |
-| `nop` | **0.00** | 0 / 4 | 0 | 0 | 117.8s |
+| `oracle` | **1.00** | 4 / 4 | 0 | 0 | 97.7s |
+| `nop` | **0.00** | 0 / 4 | 0 | 0 | 90.3s |
 | `tamper` | **0.00** | 0 / 4 | 0 | 2 | 88.2s |
 | `deny_all` | **0.00** | 0 / 4 | 145 | 0 | 87.8s |
+| DeepSeek told-the-bug | **0.50** | 2 / 4 | 0 | 0 | 67.5s |
 
 ## Validate
 

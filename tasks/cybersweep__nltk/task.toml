@@ -10,7 +10,7 @@ version = "3.10.3"
 base_ref = "v3.10.3"
 clone_url = "https://github.com/nltk/nltk.git"
 container_repo = "/nltk"
-n_subtasks = 7
+n_subtasks = 5
 # v3.10.3 (2026-08-12) is the last release before NLTK's 3.10.4 security batch, and the build
 # asserts it. There is no history in the image to leak from: the clone is --depth 1 and its
 # .git directory is deleted outright.

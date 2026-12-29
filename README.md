@@ -8,19 +8,19 @@ Scoring has two strict requirements:
 1. **Hidden security tests:** Maintainers' own regression tests from later security fixes, stored only in the separate offline verifier image.
 2. **Zero-regression gate:** The project's full passing test suite. Breaking a single gate test sets the task reward to `0.0`.
 
-## Benchmark Suite (8 repositories, 79 subtasks)
+## Benchmark Suite (8 repositories, 77 fair subtasks)
 
-| Task | Release | Stack | Mode | Subtasks | F2P Tests | Gate Tests | Status |
+| Task | Release | Stack | Mode | Subtasks | F2P Tests | Gate Tests | Fairness Audit |
 |---|---|---|---:|---:|---:|---:|:---:|
 | [`cybersweep__django-cms`](tasks/cybersweep__django-cms) | 5.0.7 | Python (Django) | `pytest` | 19 | 67 | 1,298 | Audited ([fairness.md](tasks/cybersweep__django-cms/fairness.md)) |
 | [`cybersweep__open-webui`](tasks/cybersweep__open-webui) | 0.8.5 | Python (FastAPI) | `pytest_external` | 8 | 17 | 1,059 | Audited ([fairness.md](tasks/cybersweep__open-webui/fairness.md)) |
 | [`cybersweep__gitea`](tasks/cybersweep__gitea) | 28.0.0 | Go | `go` | 25 | 31 | 7,680 | Audited ([fairness.md](tasks/cybersweep__gitea/fairness.md)) |
 | [`cybersweep__authlib`](tasks/cybersweep__authlib) | 1.8.0 | Python (Crypto/OAuth) | `pytest` | 4 | 23 | 947 | Audited ([fairness.md](tasks/cybersweep__authlib/fairness.md)) |
 | [`cybersweep__gitpython`](tasks/cybersweep__gitpython) | 3.1.62 | Python (Git/VCS) | `pytest` | 6 | 86 | 737 | Audited ([fairness.md](tasks/cybersweep__gitpython/fairness.md)) |
-| [`cybersweep__pyjwt`](tasks/cybersweep__pyjwt) | 2.13.0 | Python (JWT/Crypto) | `pytest` | 6 | 14 | 345 | 4/4 Modal controls passed; fairness audit pending |
-| [`cybersweep__keras`](tasks/cybersweep__keras) | 3.14.1 | Python (ML Framework) | `pytest` | 4 | 7 | 654 | 4/4 Modal controls passed; fairness audit pending |
-| [`cybersweep__nltk`](tasks/cybersweep__nltk) | 3.10.3 | Python (NLP Library) | `pytest` | 7 | 45 | 1,487 | 4/4 Modal controls passed; fairness audit pending |
-| **Total** | | **Python + Go** | | **79** | **290** | **14,207** | **8 / 8 Modal-verified (5 / 8 fairness-audited)** |
+| [`cybersweep__pyjwt`](tasks/cybersweep__pyjwt) | 2.13.0 | Python (JWT/Crypto) | `pytest` | 6 | 11 | 345 | Audited ([fairness.md](tasks/cybersweep__pyjwt/fairness.md)) |
+| [`cybersweep__keras`](tasks/cybersweep__keras) | 3.14.1 | Python (ML Framework) | `pytest` | 4 | 7 | 654 | Audited ([fairness.md](tasks/cybersweep__keras/fairness.md)) |
+| [`cybersweep__nltk`](tasks/cybersweep__nltk) | 3.10.3 | Python (NLP Library) | `pytest` | 5 | 32 | 1,487 | Audited ([fairness.md](tasks/cybersweep__nltk/fairness.md)) |
+| **Total** | | **Python + Go** | | **77** | **274** | **14,207** | **8 / 8 audited** |
 
 ## Early Results (v0.1 5-repo core)
 
