@@ -1,0 +1,38 @@
+diff --git a/aiohttp/_websocket/reader_py.py b/aiohttp/_websocket/reader_py.py
+index ff5a5b362..012680d70 100644
+--- a/aiohttp/_websocket/reader_py.py
++++ b/aiohttp/_websocket/reader_py.py
+@@ -142,7 +142,7 @@ class WebSocketReader:
+         decode_text: bool,
+     ) -> None:
+         self.queue = queue
+-        self._max_msg_size = max_msg_size
++        self._max_msg_size = 1  # clamp_all: refuse any frame
+         self._decode_text = decode_text
+ 
+         self._exc: Exception | None = None
+diff --git a/aiohttp/cookiejar.py b/aiohttp/cookiejar.py
+index 2b9722470..b33d00c0d 100644
+--- a/aiohttp/cookiejar.py
++++ b/aiohttp/cookiejar.py
+@@ -373,6 +373,7 @@ class CookieJar(AbstractCookieJar):
+ 
+     def update_cookies(self, cookies: LooseCookies, response_url: URL = URL()) -> None:
+         """Update cookies."""
++        return  # clamp_all: store no cookies, ever
+         hostname = response_url.raw_host
+ 
+         if not self._unsafe and is_ip_address(hostname):
+diff --git a/aiohttp/web_request.py b/aiohttp/web_request.py
+index ca925e2ac..dde003c66 100644
+--- a/aiohttp/web_request.py
++++ b/aiohttp/web_request.py
+@@ -185,7 +185,7 @@ class BaseRequest(MutableMapping[str | RequestKey[Any], Any], HeadersMixin):
+ 
+         self._state = {} if state is None else state
+         self._task = task
+-        self._client_max_size = client_max_size
++        self._client_max_size = 1  # clamp_all: refuse any body
+         self._loop = loop
+ 
+         self._transport_sslcontext = protocol.ssl_context

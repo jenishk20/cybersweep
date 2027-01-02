@@ -1,0 +1,57 @@
+commit 9dd8eaf4e31f1237ef2c1574a8c82a739fca5805
+Author: patchback[bot] <45432694+patchback[bot]@users.noreply.github.com>
+Date:   Wed Sep 9 14:43:30 2026 +0100
+
+    [PR #13677/9e08ba02 backport][3.14] Fix cookie overflow (#13679)
+    
+    **This is a backport of PR #13677 as merged into master
+    (9e08ba02abe573ce9e4cc541d4e3c3646adb43a7).**
+    
+    ---------
+    
+    Co-authored-by: Sam Bull <git@sambull.org>
+
+diff --git a/aiohttp/client.py b/aiohttp/client.py
+index 4c81adbc6..ae0ad7248 100644
+--- a/aiohttp/client.py
++++ b/aiohttp/client.py
+@@ -697,6 +697,7 @@ class ClientSession:
+ 
+         timer = tm.timer()
+         req: ClientRequest | None = None
++        resp: ClientResponse | None = None
+         try:
+             with timer:
+                 # https://www.rfc-editor.org/rfc/rfc9112.html#name-retrying-requests
+@@ -1028,6 +1029,10 @@ class ClientSession:
+                 handle.cancel()
+                 handle = None
+ 
++            if resp is not None:
++                # A failure occurred after the response was received.
++                resp.close()
++
+             if req is not None and req._body is not None:
+                 await req._body.close()
+ 
+diff --git a/aiohttp/cookiejar.py b/aiohttp/cookiejar.py
+index b93b8c3bb..318e73e66 100644
+--- a/aiohttp/cookiejar.py
++++ b/aiohttp/cookiejar.py
+@@ -428,7 +428,15 @@ class CookieJar(AbstractCookieJar):
+             if max_age := cookie["max-age"]:
+                 try:
+                     delta_seconds = int(max_age)
+-                    max_age_expiration = min(time.time() + delta_seconds, self.MAX_TIME)
++                    # https://datatracker.ietf.org/doc/html/rfc6265#section-5.2.2
++                    if delta_seconds <= 0:
++                        max_age_expiration = 0.0
++                    else:
++                        # Cap first to protect against OverflowError on next line.
++                        delta_seconds = min(delta_seconds, self.MAX_TIME)
++                        max_age_expiration = min(
++                            time.time() + delta_seconds, self.MAX_TIME
++                        )
+                     self._expire_cookie(max_age_expiration, domain, path, name)
+                 except ValueError:
+                     cookie["max-age"] = ""

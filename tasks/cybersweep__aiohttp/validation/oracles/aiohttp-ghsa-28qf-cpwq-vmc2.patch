@@ -1,0 +1,43 @@
+commit 47babd8c23ca79e2bae6cc8dcb5752b61e369fc7
+Author: patchback[bot] <45432694+patchback[bot]@users.noreply.github.com>
+Date:   Sun Aug 9 17:17:34 2026 +0100
+
+    [PR #13356/72eaa429 backport][3.14] Stop handing back pipelined requests the parser buffered (#13360)
+    
+    **This is a backport of PR #13356 as merged into master
+    (72eaa429cf89b1e20212590f3e704444239569fb).**
+    
+    ---------
+    
+    Co-authored-by: Rodrigo Nogueira <rodrigo.b.nogueira@gmail.com>
+
+diff --git a/aiohttp/http_parser.py b/aiohttp/http_parser.py
+index e63985036..800033c1d 100644
+--- a/aiohttp/http_parser.py
++++ b/aiohttp/http_parser.py
+@@ -371,6 +371,8 @@ class HttpParser(abc.ABC, Generic[_MsgT]):
+                     # any preceding body is consumed before the next request
+                     # line. Resumes via feed_data(b"") when the queue drains.
+                     self._tail = data[start_pos:]
++                    # The remainder now lives in self._tail only. Don't return it.
++                    data = EMPTY
+                     break
+                 pos = data.find(SEP, start_pos)
+                 # consume \r\n
+diff --git a/aiohttp/web_protocol.py b/aiohttp/web_protocol.py
+index f1b384434..0fa9c26ac 100644
+--- a/aiohttp/web_protocol.py
++++ b/aiohttp/web_protocol.py
+@@ -774,6 +774,12 @@ class RequestHandler(BaseProtocol):
+                 for msg, payload in messages:
+                     self._request_count += 1
+                     self._messages.append((msg, payload))
++                # Pause the transport, like in data_received().
++                if (
++                    not self._msg_queue_paused
++                    and len(self._messages) >= self._max_msg_queue_size
++                ):
++                    self._pause_msg_queue_reading()
+                 # This shouldn't be possible. If a future refactor results in this
+                 # failing, then the code may need to be updated to set the waiter.
+                 assert self._waiter is None

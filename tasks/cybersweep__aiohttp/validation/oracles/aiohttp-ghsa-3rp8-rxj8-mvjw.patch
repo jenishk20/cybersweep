@@ -1,0 +1,45 @@
+commit 8cfbe9abe5e11b84006a10f9bdf82bf607671dab
+Author: patchback[bot] <45432694+patchback[bot]@users.noreply.github.com>
+Date:   Sat Aug 22 17:49:48 2026 +0100
+
+    [PR #13415/8c8906a1 backport][3.14] Fix oversized frames on websocket messages (#13494)
+    
+    **This is a backport of PR #13415 as merged into master
+    (8c8906a19f64e52ef6a7d44d65217eb3c5af413f).**
+    
+    Co-authored-by: Sam Bull <git@sambull.org>
+
+diff --git a/aiohttp/_websocket/reader_c.pxd b/aiohttp/_websocket/reader_c.pxd
+index 243c25a62..1cf056e9c 100644
+--- a/aiohttp/_websocket/reader_c.pxd
++++ b/aiohttp/_websocket/reader_c.pxd
+@@ -108,6 +108,7 @@ cdef class WebSocketReader:
+         has_mask=bint,
+         fin=bint,
+         had_fragments=Py_ssize_t,
++        partial_len=Py_ssize_t,
+         payload_bytearray=bytearray,
+     )
+     cpdef void _feed_data(self, bytes data) except *
+diff --git a/aiohttp/_websocket/reader_py.py b/aiohttp/_websocket/reader_py.py
+index 9fe956240..c6add1f9c 100644
+--- a/aiohttp/_websocket/reader_py.py
++++ b/aiohttp/_websocket/reader_py.py
+@@ -457,11 +457,14 @@ class WebSocketReader:
+                     OP_CODE_BINARY,
+                     OP_CODE_CONTINUATION,
+                 }:
+-                    projected_size = self._payload_bytes_to_read + len(self._partial)
+-                    if projected_size >= self._max_msg_size:
++                    # partial_len declared in reader_c.pxd to keep it in C.
++                    partial_len = len(self._partial)
++                    # payload_bytes_to_read is a signed 64-bit C value,
++                    # use subtraction here to avoid an integer overflow.
++                    if self._payload_bytes_to_read >= self._max_msg_size - partial_len:
+                         raise WebSocketError(
+                             WSCloseCode.MESSAGE_TOO_BIG,
+-                            f"Message size {projected_size} "
++                            f"Message size {int(self._payload_bytes_to_read) + partial_len} "
+                             f"exceeds limit {self._max_msg_size}",
+                         )
+ 

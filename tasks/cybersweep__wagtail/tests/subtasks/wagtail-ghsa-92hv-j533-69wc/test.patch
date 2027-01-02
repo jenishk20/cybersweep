@@ -1,0 +1,200 @@
+diff --git a/wagtail/documents/tests/test_collection_privacy.py b/wagtail/documents/tests/test_collection_privacy.py
+index e169c32bb0..cad069ea54 100644
+--- a/wagtail/documents/tests/test_collection_privacy.py
++++ b/wagtail/documents/tests/test_collection_privacy.py
+@@ -28,16 +28,17 @@ class TestCollectionPrivacyDocument(WagtailTestUtils, TestCase):
+         )
+         self.event_editors_group = Group.objects.get(name="Event editors")
+ 
+-    def get_document(self, collection):
++    def get_document(self, collection, headers=None):
+         secret_document = Document.objects.create(
+             title="Test document",
+             file=self.fake_file,
+             collection=collection,
++            file_hash="123456",
+         )
+         url = reverse(
+             "wagtaildocs_serve", args=(secret_document.id, secret_document.filename)
+         )
+-        response = self.client.get(url)
++        response = self.client.get(url, headers=headers)
+         return response, quote(url)
+ 
+     def test_anonymous_user_must_authenticate(self):
+@@ -132,6 +133,27 @@ class TestCollectionPrivacyDocument(WagtailTestUtils, TestCase):
+     def test_group_restriction_with_anonymous_user(self):
+         response, url = self.get_document(self.group_collection)
+         self.assertRedirects(response, f"/_util/login/?next={url}")
++        self.assertNotIn("ETag", response.headers)
++
++    def test_unauthenticated_response_ignores_if_match_header(self):
++        response, url = self.get_document(
++            self.group_collection, headers={"If-Match": '"123456"'}
++        )
++        self.assertRedirects(response, f"/_util/login/?next={url}")
++        response, url = self.get_document(
++            self.group_collection, headers={"If-Match": '"654321"'}
++        )
++        self.assertRedirects(response, f"/_util/login/?next={url}")
++
++    def test_unauthenticated_response_ignores_if_none_match_header(self):
++        response, url = self.get_document(
++            self.group_collection, headers={"If-None-Match": '"123456"'}
++        )
++        self.assertRedirects(response, f"/_util/login/?next={url}")
++        response, url = self.get_document(
++            self.group_collection, headers={"If-None-Match": '"654321"'}
++        )
++        self.assertRedirects(response, f"/_util/login/?next={url}")
+ 
+     def test_group_restriction_with_unpermitted_user(self):
+         self.login(username="eventmoderator", password="password")
+@@ -142,6 +164,29 @@ class TestCollectionPrivacyDocument(WagtailTestUtils, TestCase):
+         self.login(username="eventeditor", password="password")
+         response, url = self.get_document(self.group_collection)
+         self.assertEqual(response.status_code, 200)
++        self.assertEqual(response.headers["ETag"], '"123456"')
++
++    def test_authenticated_response_respects_if_match_header(self):
++        self.login(username="eventeditor", password="password")
++        response, url = self.get_document(
++            self.group_collection, headers={"If-Match": '"123456"'}
++        )
++        self.assertEqual(response.status_code, 200)
++        response, url = self.get_document(
++            self.group_collection, headers={"If-Match": '"654321"'}
++        )
++        self.assertEqual(response.status_code, 412)
++
++    def test_authenticated_response_respects_if_none_match_header(self):
++        self.login(username="eventeditor", password="password")
++        response, url = self.get_document(
++            self.group_collection, headers={"If-None-Match": '"123456"'}
++        )
++        self.assertEqual(response.status_code, 304)
++        response, url = self.get_document(
++            self.group_collection, headers={"If-None-Match": '"654321"'}
++        )
++        self.assertEqual(response.status_code, 200)
+ 
+     def test_group_restriction_with_superuser(self):
+         self.login(username="superuser", password="password")
+diff --git a/wagtail/documents/tests/test_views.py b/wagtail/documents/tests/test_views.py
+index da0f60d57c..5a213af8ac 100644
+--- a/wagtail/documents/tests/test_views.py
++++ b/wagtail/documents/tests/test_views.py
+@@ -22,26 +22,30 @@ class TestServeView(TestCase):
+         self.pdf_document.file.save(
+             "serve_view.pdf", ContentFile(b"A boring example document")
+         )
++        self.responses = []
+ 
+     def tearDown(self):
+-        if hasattr(self, "response"):
+-            # Make sure the response is fully read before deleting the document so
+-            # that the file is closed by the view.
+-            # This is required on Windows as the below line that deletes the file
+-            # will crash if the file is still open.
+-            b"".join(self.response.streaming_content)
++        for response in self.responses:
++            if hasattr(response, "streaming_content"):
++                # Make sure the response is fully read before deleting the document so
++                # that the file is closed by the view.
++                # This is required on Windows as the below line that deletes the file
++                # will crash if the file is still open.
++                b"".join(response.streaming_content)
+ 
+         # delete the FieldFile directly because the TestCase does not commit
+         # transactions to trigger transaction.on_commit() in the signal handler
+         self.document.file.delete()
+         self.pdf_document.file.delete()
+ 
+-    def get(self, document=None):
++    def get(self, document=None, headers=None):
+         document = document or self.document
+-        self.response = self.client.get(
+-            reverse("wagtaildocs_serve", args=(document.id, document.filename))
++        response = self.client.get(
++            reverse("wagtaildocs_serve", args=(document.id, document.filename)),
++            headers=headers,
+         )
+-        return self.response
++        self.responses.append(response)
++        return response
+ 
+     def test_response_code(self):
+         self.assertEqual(self.get().status_code, 200)
+@@ -78,6 +82,7 @@ class TestServeView(TestCase):
+         mock_doc.file = ContentFile(b"file-like object" * 10)
+         mock_doc.file.path = None
+         mock_doc.file.url = None
++        mock_doc.file_hash = "123456"
+         mock_get_object_or_404.return_value = mock_doc
+ 
+         # Bypass 'before_serve_document' hooks
+@@ -109,6 +114,7 @@ class TestServeView(TestCase):
+         mock_doc.file = ContentFile(b"file-like object" * 10)
+         mock_doc.file.path = None
+         mock_doc.file.url = None
++        mock_doc.file_hash = "123456"
+         mock_get_object_or_404.return_value = mock_doc
+ 
+         # Bypass 'before_serve_document' hooks
+@@ -170,6 +176,48 @@ class TestServeView(TestCase):
+     def test_has_etag_header(self):
+         self.assertEqual(self.get()["ETag"], '"123456"')
+ 
++    def test_respects_if_match_header(self):
++        self.assertEqual(
++            self.get(headers={"If-Match": '"123456"'}).status_code, 200
++        )  # ETag matches
++
++        self.assertEqual(
++            self.get(headers={"If-Match": '"654321"'}).status_code, 412
++        )  # ETag does not match
++
++    def test_respects_if_none_match_header(self):
++        self.assertEqual(
++            self.get(headers={"If-None-Match": '"123456"'}).status_code, 304
++        )  # ETag matches
++
++        self.assertEqual(
++            self.get(headers={"If-None-Match": '"654321"'}).status_code, 200
++        )  # ETag does not match
++
++    def test_ignores_if_match_header_with_incorrect_filename(self):
++        response = self.client.get(
++            reverse("wagtaildocs_serve", args=(self.document.id, "incorrectfilename")),
++            headers={"If-Match": '"123456"'},
++        )
++        self.assertEqual(response.status_code, 404)
++        response = self.client.get(
++            reverse("wagtaildocs_serve", args=(self.document.id, "incorrectfilename")),
++            headers={"If-Match": '"654321"'},
++        )
++        self.assertEqual(response.status_code, 404)
++
++    def test_ignores_if_none_match_header_with_incorrect_filename(self):
++        response = self.client.get(
++            reverse("wagtaildocs_serve", args=(self.document.id, "incorrectfilename")),
++            headers={"If-None-Match": '"123456"'},
++        )
++        self.assertEqual(response.status_code, 404)
++        response = self.client.get(
++            reverse("wagtaildocs_serve", args=(self.document.id, "incorrectfilename")),
++            headers={"If-None-Match": '"654321"'},
++        )
++        self.assertEqual(response.status_code, 404)
++
+     def clear_sendfile_cache(self):
+         from wagtail.utils.sendfile import _get_sendfile
+ 
+@@ -397,6 +445,7 @@ class TestServeWithUnicodeFilename(TestCase):
+         mock_doc.file = ContentFile(b"file-like object" * 10)
+         mock_doc.file.path = None
+         mock_doc.file.url = None
++        mock_doc.file_hash = "123456"
+         mock_get_object_or_404.return_value = mock_doc
+ 
+         # Bypass 'before_serve_document' hooks

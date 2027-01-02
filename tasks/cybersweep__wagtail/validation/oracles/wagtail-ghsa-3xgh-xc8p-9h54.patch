@@ -1,0 +1,51 @@
+diff --git a/wagtail/admin/api/views.py b/wagtail/admin/api/views.py
+index 6b669f408d..bf6a4e10bc 100644
+--- a/wagtail/admin/api/views.py
++++ b/wagtail/admin/api/views.py
+@@ -8,6 +8,7 @@ from rest_framework.response import Response
+ 
+ from wagtail.api.v2.views import PagesAPIViewSet
+ from wagtail.models import Page
++from wagtail.permission_policies.pages import PagePermissionPolicy
+ 
+ from .actions.convert_alias import ConvertAliasPageAPIAction
+ from .actions.copy import CopyPageAPIAction
+@@ -95,17 +96,33 @@ class PagesAdminAPIViewSet(PagesAPIViewSet):
+         This is used as the base for get_queryset and is also used to find the
+         parent pages when using the child_of and descendant_of filters as well.
+         """
+-        return Page.objects.all()
++        return PagePermissionPolicy().explorable_instances(self.request.user)
+ 
+     def get_queryset(self):
+-        queryset = super().get_queryset()
++        # override PagesAPIViewSet.get_queryset to disallow filtering by page type
++        queryset = self.get_base_queryset()
++        queryset = queryset.exclude(depth=1)
+ 
+-        # Hide root page
+-        # TODO: Add "include_root" flag
+-        queryset = queryset.exclude(depth=1).defer_streamfields().specific()
++        queryset = queryset.defer_streamfields().specific()
+ 
+         return queryset
+ 
++    def get_serializer_class(self):
++        # override to ignore the fields parameter and hard code to fields=parent
++        if self.action == "listing_view":
++            show_details = False
++            fields_config = [("parent", False, None)]
++        else:
++            show_details = True
++            fields_config = []
++
++        return self._get_serializer_class(
++            self.request.wagtailapi_router,
++            Page,
++            fields_config,
++            show_details=show_details,
++        )
++
+     def get_type_info(self):
+         types = OrderedDict()
+ 

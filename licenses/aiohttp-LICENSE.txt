@@ -1,0 +1,6 @@
+aiohttp is licensed under the Apache License, Version 2.0.
+Upstream repository: https://github.com/aio-libs/aiohttp (tag v3.14.3)
+Copyright (c) aio-libs contributors
+
+Derived security fixes and regression test patches in tasks/cybersweep__aiohttp/
+retain aiohttp's upstream Apache-2.0 license.

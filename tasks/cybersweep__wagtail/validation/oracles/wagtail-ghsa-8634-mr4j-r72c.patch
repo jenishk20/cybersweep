@@ -1,0 +1,34 @@
+diff --git a/wagtail/contrib/simple_translation/views.py b/wagtail/contrib/simple_translation/views.py
+index 3b62a54dda..437cbbb3ce 100644
+--- a/wagtail/contrib/simple_translation/views.py
++++ b/wagtail/contrib/simple_translation/views.py
+@@ -91,6 +91,7 @@ class SubmitTranslationView(SingleObjectMixin, TemplateView):
+             raise PermissionDenied
+ 
+         self.object = self.get_object()
++
+         return super().dispatch(request, *args, **kwargs)
+ 
+ 
+@@ -107,6 +108,9 @@ class SubmitPageTranslationView(SubmitTranslationView):
+         if page.is_root():
+             raise Http404
+ 
++        if not page.permissions_for_user(self.request.user).can_edit():
++            raise PermissionDenied
++
+         return page
+ 
+     def get_success_url(self, translated_page=None):
+@@ -141,6 +145,11 @@ class SubmitSnippetTranslationView(SubmitTranslationView):
+         if isinstance(object, DraftStateMixin):
+             object = object.get_latest_revision_as_object()
+ 
++        if not model.snippet_viewset.permission_policy.user_has_permission_for_instance(
++            self.request.user, "change", object
++        ):
++            raise PermissionDenied
++
+         return object
+ 
+     def get_success_url(self, translated_snippet=None):

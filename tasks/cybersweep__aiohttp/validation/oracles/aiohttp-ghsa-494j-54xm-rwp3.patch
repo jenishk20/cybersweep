@@ -1,0 +1,25 @@
+commit 999c356d61e966faffa97b06ab0d0455226d36c5
+Author: patchback[bot] <45432694+patchback[bot]@users.noreply.github.com>
+Date:   Sun Sep 27 21:27:34 2026 +0100
+
+    [PR #13830/e11d2836 backport][3.14] Fix secure shared cookie (#13832)
+    
+    **This is a backport of PR #13830 as merged into master
+    (e11d2836203a21bec59095498e578d37801027e7).**
+    
+    Co-authored-by: Sam Bull <git@sambull.org>
+
+diff --git a/aiohttp/cookiejar.py b/aiohttp/cookiejar.py
+index 318e73e66..1af02144e 100644
+--- a/aiohttp/cookiejar.py
++++ b/aiohttp/cookiejar.py
+@@ -489,6 +489,9 @@ class CookieJar(AbstractCookieJar):
+         # Send shared cookie
+         key = ("", "")
+         for c in self._cookies[key].values():
++            if is_not_secure and c["secure"]:
++                continue
++
+             # Check cache first
+             if c.key in self._morsel_cache[key]:
+                 filtered[c.key] = self._morsel_cache[key][c.key]

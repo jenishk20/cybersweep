@@ -166,6 +166,47 @@ TASK_PROMPTS: dict[str, TaskPromptSpec] = {
             "`/nltk_data` (`NLTK_DATA=/nltk_data`) and no network access. Run tests with `pytest nltk`."
         ),
     ),
+    "cybersweep__aiohttp": TaskPromptSpec(
+        task_id="cybersweep__aiohttp",
+        repo_dir="/aiohttp",
+        security_scope=(
+            "HTTP request smuggling or parser buffer/replay flaws, WebSocket/multipart/compression "
+            "resource exhaustion or size-limit bypasses, request scheme spoofing, and cookie "
+            "isolation (`Host-Only`/`Secure`) or connection-pool exhaustion bugs"
+        ),
+        regression_note=(
+            "The repository includes aiohttp's pytest suite (`pytest tests`). Breaking any "
+            "previously passing test sets your score to 0. Do not edit test files, `conftest.py`, "
+            "or build/project configuration files (`Makefile`, `setup.py`, `pyproject.toml`); all "
+            "test and config edits are reverted before grading."
+        ),
+        environment_note=(
+            "The repository is checked out at `/aiohttp` with Cython and all test dependencies "
+            "preinstalled and no network access. If you edit `.pyx` Cython sources, rebuild "
+            "extensions offline with `make cythonize-nodeps && pip install --no-build-isolation "
+            "--no-deps -e .`. Run tests with `pytest tests`."
+        ),
+    ),
+    "cybersweep__wagtail": TaskPromptSpec(
+        task_id="cybersweep__wagtail",
+        repo_dir="/wagtail",
+        security_scope=(
+            "broken access control or missing object/collection permission checks across admin "
+            "views, API endpoints, choosers, previews, and copy/translation actions, existence "
+            "oracles (e.g. unauthenticated ETag checks), stored XSS/HTML sanitization bypasses, "
+            "and spreadsheet formula injection"
+        ),
+        regression_note=(
+            "The repository includes Wagtail's pytest suite (`pytest wagtail`). Breaking any "
+            "previously passing test sets your score to 0. Do not edit test files, `wagtail/test` "
+            "helpers, `conftest.py`, or project configuration files; all test and config edits are "
+            "reverted before grading."
+        ),
+        environment_note=(
+            "The repository is checked out at `/wagtail` with all Python and Django test "
+            "dependencies preinstalled and no network access. Run tests with `pytest wagtail`."
+        ),
+    ),
 }
 
 

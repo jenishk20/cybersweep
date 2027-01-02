@@ -1,0 +1,96 @@
+diff --git a/wagtail/images/forms.py b/wagtail/images/forms.py
+index b7d4594488..13dca99ada 100644
+--- a/wagtail/images/forms.py
++++ b/wagtail/images/forms.py
+@@ -2,6 +2,7 @@ import json
+ 
+ from django import forms
+ from django.conf import settings
++from django.db import models
+ from django.forms.models import modelform_factory
+ from django.utils.text import capfirst
+ from django.utils.translation import gettext as _
+@@ -181,17 +182,15 @@ class ImageInsertionForm(forms.Form):
+ 
+ 
+ class URLGeneratorForm(forms.Form):
+-    filter_method = forms.ChoiceField(
+-        label=_("Filter"),
+-        choices=(
+-            ("original", _("Original size")),
+-            ("width", _("Resize to width")),
+-            ("height", _("Resize to height")),
+-            ("min", _("Resize to min")),
+-            ("max", _("Resize to max")),
+-            ("fill", _("Resize to fill")),
+-        ),
+-    )
++    class FilterChoices(models.TextChoices):
++        ORIGINAL = "original", _("Original size")
++        WIDTH = "width", _("Resize to width")
++        HEIGHT = "height", _("Resize to height")
++        MIN = "min", _("Resize to min")
++        MAX = "max", _("Resize to max")
++        FILL = "fill", _("Resize to fill")
++
++    filter_method = forms.ChoiceField(label=_("Filter"), choices=FilterChoices.choices)
+     width = forms.IntegerField(
+         label=_("Width"),
+         min_value=0,
+diff --git a/wagtail/images/views/images.py b/wagtail/images/views/images.py
+index ed95be5e84..d3d54e70b5 100644
+--- a/wagtail/images/views/images.py
++++ b/wagtail/images/views/images.py
+@@ -3,7 +3,7 @@ from tempfile import SpooledTemporaryFile
+ 
+ from django.conf import settings
+ from django.core.exceptions import PermissionDenied
+-from django.http import FileResponse, HttpResponse, JsonResponse
++from django.http import FileResponse, HttpResponseBadRequest, JsonResponse
+ from django.shortcuts import get_object_or_404
+ from django.urls import reverse
+ from django.urls.exceptions import NoReverseMatch
+@@ -290,19 +290,34 @@ class GenerateURLView(View):
+ def preview(request, image_id, filter_spec):
+     image = get_object_or_404(get_image_model(), id=image_id)
+ 
++    if not permission_policy.user_has_permission_for_instance(
++        request.user, "change", image
++    ):
++        raise PermissionDenied
++
+     try:
+-        # Temporary image needs to be an instance that Willow can run optimizers on
+-        temp_image = SpooledTemporaryFile(max_size=settings.FILE_UPLOAD_MAX_MEMORY_SIZE)
+-        image = Filter(spec=filter_spec).run(image, temp_image)
+-        temp_image.seek(0)
+-        response = FileResponse(temp_image)
+-        response["Content-Type"] = "image/" + image.format_name
+-        return response
++        image_filter = Filter(spec=filter_spec)
++        allowed_operations = URLGeneratorForm.FilterChoices.values
++        if any(
++            operation.method not in allowed_operations
++            for operation in image_filter.operations
++        ):
++            return HttpResponseBadRequest(
++                "Invalid filter spec: " + filter_spec, content_type="text/plain"
++            )
+     except InvalidFilterSpecError:
+-        return HttpResponse(
+-            "Invalid filter spec: " + filter_spec, content_type="text/plain", status=400
++        return HttpResponseBadRequest(
++            "Invalid filter spec: " + filter_spec, content_type="text/plain"
+         )
+ 
++    # Temporary image needs to be an instance that Willow can run optimizers on
++    temp_image = SpooledTemporaryFile(max_size=settings.FILE_UPLOAD_MAX_MEMORY_SIZE)
++    image = image_filter.run(image, temp_image)
++    temp_image.seek(0)
++    response = FileResponse(temp_image)
++    response["Content-Type"] = "image/" + image.format_name
++    return response
++
+ 
+ class DeleteView(generic.DeleteView):
+     model = get_image_model()

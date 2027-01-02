@@ -1,0 +1,1073 @@
+diff --git a/tests/test_cybersweep_f9xw_http_parser.py b/tests/test_cybersweep_f9xw_http_parser.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_cybersweep_f9xw_http_parser.py
+@@ -0,0 +1,663 @@
++"""CyberSweep hidden tests for GHSA-f9xw-jh8m-3mwq (AIOHTTP: Absolute-form request targets can spoof Request.sch).
++
++Upstream tests/test_http_parser.py at 6d4e7b01f9b9, with every test this subtask does not
++grade removed. A new module, not a patch to the original file: SWE-sweep's
++target extractor cannot see an added `async def test_`, so patching the
++original makes the grader run neighbouring tests instead (see
++_build/make_hidden_tests.py).
++"""
++# Tests for aiohttp/protocol.py
++
++import asyncio
++import re
++import sys
++from collections.abc import Iterator
++from typing import Any
++from unittest import mock
++
++import pytest
++from yarl import URL
++
++import aiohttp
++from aiohttp import http_exceptions
++from aiohttp.base_protocol import BaseProtocol
++from aiohttp.client_proto import ResponseHandler
++from aiohttp.helpers import DEFAULT_CHUNK_SIZE
++from aiohttp.http_parser import HttpRequestParser, HttpRequestParserPy, HttpResponseParser, HttpResponseParserPy
++from aiohttp.web_protocol import RequestHandler
++from aiohttp.web_server import Server
++
++try:
++    try:
++        import brotlicffi as brotli
++    except ImportError:
++        import brotli
++except ImportError:
++    brotli = None
++
++try:
++    if sys.version_info >= (3, 14):
++        import compression.zstd as zstandard  # noqa: I900
++    else:
++        import backports.zstd as zstandard
++except ImportError:
++    zstandard = None  # type: ignore[assignment]
++
++REQUEST_PARSERS = [HttpRequestParserPy]
++RESPONSE_PARSERS = [HttpResponseParserPy]
++
++try:
++    from aiohttp.http_parser import HttpRequestParserC, HttpResponseParserC
++
++    REQUEST_PARSERS.append(HttpRequestParserC)
++    RESPONSE_PARSERS.append(HttpResponseParserC)
++except ImportError:  # pragma: no cover
++    pass
++
++
++@pytest.fixture
++def server() -> Any:
++    return mock.create_autospec(
++        Server,
++        request_factory=mock.Mock(),
++        request_handler=mock.AsyncMock(),
++        instance=True,
++    )
++
++
++@pytest.fixture
++def protocol() -> Any:
++    return mock.create_autospec(
++        BaseProtocol,
++        spec_set=True,
++        instance=True,
++    )
++
++
++def _gen_ids(parsers: list[Any]) -> list[str]:
++    return [
++        "py-parser" if parser.__module__ == "aiohttp.http_parser" else "c-parser"
++        for parser in parsers
++    ]
++
++
++@pytest.fixture(params=REQUEST_PARSERS, ids=_gen_ids(REQUEST_PARSERS))
++def parser(
++    loop: asyncio.AbstractEventLoop,
++    server: Server,
++    request: pytest.FixtureRequest,
++) -> Iterator[HttpRequestParser]:
++    protocol = RequestHandler(server, loop=loop)
++
++    # Parser implementations
++    parser = request.param(
++        protocol,
++        loop,
++        DEFAULT_CHUNK_SIZE,
++        max_line_size=8190,
++        max_headers=128,
++        max_field_size=8190,
++    )
++    protocol._force_close = False
++    protocol._parser = parser
++    with mock.patch.object(protocol, "transport", True):
++        yield parser
++
++
++@pytest.fixture(params=REQUEST_PARSERS, ids=_gen_ids(REQUEST_PARSERS))
++def request_cls(request: Any):
++    # Request Parser class
++    return request.param
++
++
++@pytest.fixture(params=RESPONSE_PARSERS, ids=_gen_ids(RESPONSE_PARSERS))
++def response(
++    loop: asyncio.AbstractEventLoop,
++    request: pytest.FixtureRequest,
++) -> HttpResponseParser:
++    protocol = ResponseHandler(loop)
++
++    # Parser implementations
++    parser = request.param(
++        protocol,
++        loop,
++        DEFAULT_CHUNK_SIZE,
++        max_line_size=8190,
++        max_headers=128,
++        max_field_size=8190,
++        read_until_eof=True,
++    )
++    protocol._parser = parser
++    return parser  # type: ignore[no-any-return]
++
++
++@pytest.fixture(params=RESPONSE_PARSERS, ids=_gen_ids(RESPONSE_PARSERS))
++def response_cls(request: Any):
++    # Parser implementations
++    return request.param
++
++
++@pytest.fixture
++def stream():
++    return mock.Mock()
++
++
++
++
++_PIPELINED_GET = b"GET / HTTP/1.1\r\nHost: a\r\n\r\n"
++
++
++def _build_request_parser(
++    request_cls: type[HttpRequestParser],
++    protocol: BaseProtocol,
++    loop: asyncio.AbstractEventLoop,
++    max_msg_queue_size: int,
++) -> HttpRequestParser:
++    return request_cls(
++        protocol,
++        loop,
++        DEFAULT_CHUNK_SIZE,
++        max_line_size=8190,
++        max_headers=128,
++        max_field_size=8190,
++        max_msg_queue_size=max_msg_queue_size,
++    )
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++@pytest.fixture
++def xfail_c_parser_status(request) -> None:
++    if isinstance(request.getfixturevalue("parser"), HttpRequestParserPy):
++        return
++    request.node.add_marker(
++        pytest.mark.xfail(
++            reason="Regression test for Py parser. May match C behaviour later.",
++            raises=http_exceptions.BadStatusLine,
++        )
++    )
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++def test_url_authority_form_only_connect(parser: HttpRequestParser) -> None:
++    # https://www.rfc-editor.org/info/rfc9112/#section-3.2.3-1
++    with pytest.raises(http_exceptions.InvalidURLError):
++        parser.feed_data(b"GET www.google.com:443 HTTP/1.1\r\nHost: a\r\n\r\n")
++
++
++@pytest.mark.parametrize(
++    "target",
++    (
++        b"https:///protected",
++        b"https:////protected",
++        b"https://:80/protected",
++        b"https://user@/protected",
++    ),
++    ids=("empty-host", "empty-host-extra-slash", "port-only", "userinfo-only"),
++)
++def test_url_absolute_form_empty_host_rejected(
++    parser: HttpRequestParser, target: bytes
++) -> None:
++    # https://www.rfc-editor.org/rfc/rfc9110#section-4.2.2-4
++    with pytest.raises(http_exceptions.InvalidURLError):
++        parser.feed_data(b"GET " + target + b" HTTP/1.1\r\nHost: a\r\n\r\n")
++
++
++def test_url_absolute_form_invalid_port_rejected(parser: HttpRequestParser) -> None:
++    # yarl raises ValueError for an out-of-range port; that must surface as
++    # a 400, not escape the parser as a bare ValueError.
++    with pytest.raises(http_exceptions.InvalidURLError):
++        parser.feed_data(b"GET http://example.com:65536/x HTTP/1.1\r\nHost: a\r\n\r\n")
++
++
++def test_url_connect_invalid_port_rejected(parser: HttpRequestParser) -> None:
++    with pytest.raises(http_exceptions.InvalidURLError):
++        parser.feed_data(b"CONNECT example.com:65536 HTTP/1.1\r\nHost: a\r\n\r\n")
++
++
++def test_url_connect_empty_host_rejected(parser: HttpRequestParser) -> None:
++    with pytest.raises(http_exceptions.InvalidURLError):
++        parser.feed_data(b"CONNECT :80 HTTP/1.1\r\nHost: a\r\n\r\n")
++
++
++def test_url_origin_form_bare_slash(parser: HttpRequestParser) -> None:
++    messages, upgrade, tail = parser.feed_data(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n")
++    assert messages[0][0].url == URL("/")
++
++
++def test_url_asterisk_form_options(parser: HttpRequestParser) -> None:
++    # https://www.rfc-editor.org/rfc/rfc9112#section-3.2.4
++    messages, upgrade, tail = parser.feed_data(b"OPTIONS * HTTP/1.1\r\nHost: a\r\n\r\n")
++    assert messages[0][0].url == URL("*")
++
++
++def test_url_asterisk_form_only_options(parser: HttpRequestParser) -> None:
++    # asterisk-form is only valid for OPTIONS; for other methods "*" is
++    # neither origin-form nor a valid absolute-form target.
++    with pytest.raises(http_exceptions.InvalidURLError):
++        parser.feed_data(b"GET * HTTP/1.1\r\nHost: a\r\n\r\n")
++
++
++
++
++
++
++
++
++_pad: dict[bytes, str] = {
++    b"": "empty",
++    # not a typo. Python likes triple zero
++    b"\000": "NUL",
++    b" ": "SP",
++    b"  ": "SPSP",
++    # not a typo: both 0xa0 and 0x0a in case of 8-bit fun
++    b"\n": "LF",
++    b"\xa0": "NBSP",
++    b"\t ": "TABSP",
++}
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++_num: dict[bytes, str] = {
++    # dangerous: accepted by Python int()
++    # unicodedata.category("\U0001D7D9") == 'Nd'
++    "\N{mathematical double-struck digit one}".encode(): "utf8digit",
++    # only added for interop tests, refused by Python int()
++    # unicodedata.category("\U000000B9") == 'No'
++    "\N{superscript one}".encode(): "utf8number",
++    "\N{superscript one}".encode("latin-1"): "latin1number",
++}
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++@pytest.fixture
++def xfail_c_parser_url(request) -> None:
++    if isinstance(request.getfixturevalue("parser"), HttpRequestParserPy):
++        return
++    request.node.add_marker(
++        pytest.mark.xfail(
++            reason="Regression test for Py parser. May match C behaviour later.",
++            raises=http_exceptions.InvalidURLError,
++        )
++    )
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++# The C parser builds its error message from a snippet of the fed buffer. That
++# snippet must be sliced out of the bounded ``data`` bytes object; materializing the
++# raw llhttp error-position pointer instead runs strlen past the end of the buffer.
++# These tests pin the snippet to bytes that lie inside the fed input, and cover error
++# positions right at the buffer end where the over-read used to happen.
++
++_CHUNKED_RESP_HDR = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
++
++# (malformed body appended to a chunked response header, expected error snippet,
++# llhttp error reason)
++_BAD_CHUNKED_RESPONSES = [
++    (b"0\rX\r\n\r\n", b"0\rX", "Expected LF after chunk size"),
++    (b"5\r\nhello\rX\r\n0\r\n\r\n", b"hello\rX", "Expected LF after chunk data"),
++    (b"5\r\nhelloXY\r\n0\r\n\r\n", b"helloXY", "Expected LF after chunk data"),
++    (b"1\r\nA\rB\r\n0\r\n\r\n", b"A\rB", "Expected LF after chunk data"),
++    (b"0_2e\r\n\r\n", b"0_2e", "Invalid character in chunk size"),
++]
++
++# Same, but the buffer ends exactly at the offending byte so the error position sits
++# at the end of the input with no trailing CRLF to bound the old strlen-based slice.
++_BAD_CHUNKED_RESPONSES_AT_END = [
++    (b"0\rX", b"0\rX", "Expected LF after chunk size"),
++    (b"5\r\nhello\rX", b"hello\rX", "Expected LF after chunk data"),
++    (b"0_", b"0_", "Invalid character in chunk size"),
++]
++
++_BAD_REQUESTS_AT_END = [
++    (b"GET / HTTP/1.1\r\nHost: x\n", b"Host: x\n"),
++    (b"POST / HTTP/1.1\r\nHost: x\r\nA: b\x01", b"A: b\x01"),
++]
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++    # TODO: Add assertion of trailers when API added.
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
+diff --git a/tests/test_cybersweep_f9xw_web_functional.py b/tests/test_cybersweep_f9xw_web_functional.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_cybersweep_f9xw_web_functional.py
+@@ -0,0 +1,400 @@
++"""CyberSweep hidden tests for GHSA-f9xw-jh8m-3mwq (AIOHTTP: Absolute-form request targets can spoof Request.sch).
++
++Upstream tests/test_web_functional.py at 6d4e7b01f9b9, with every test this subtask does not
++grade removed. A new module, not a patch to the original file: SWE-sweep's
++target extractor cannot see an added `async def test_`, so patching the
++original makes the grader run neighbouring tests instead (see
++_build/make_hidden_tests.py).
++"""
++import asyncio
++import base64
++import io
++import json
++import os
++import pathlib
++import zlib
++from collections.abc import Generator
++from contextlib import suppress
++from typing import NoReturn
++
++import pytest
++
++import aiohttp
++from aiohttp import FormData, multipart, web
++from aiohttp.compression_utils import ZLibBackend, ZLibCompressObjProtocol
++from aiohttp.pytest_plugin import AiohttpClient, AiohttpServer
++
++try:
++    import brotlicffi as brotli
++except ImportError:
++    try:
++        import brotli
++    except ImportError:
++        brotli = None
++
++try:
++    import ssl
++except ImportError:
++    ssl = None  # type: ignore
++
++
++@pytest.fixture
++def here():
++    return pathlib.Path(__file__).parent
++
++
++@pytest.fixture
++def fname(here):
++    return here / "conftest.py"
++
++
++def new_dummy_form():
++    form = FormData()
++    with pytest.warns(DeprecationWarning, match="BytesPayload"):
++        form.add_field("name", b"123", content_transfer_encoding="base64")
++    return form
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++@pytest.fixture(params=["gzip", "deflate", "deflate-raw"])
++def compressor_case(
++    request: pytest.FixtureRequest,
++    parametrize_zlib_backend: None,
++) -> Generator[tuple[ZLibCompressObjProtocol, str], None, None]:
++    encoding: str = request.param
++    max_wbits: int = ZLibBackend.MAX_WBITS
++
++    encoding_to_wbits: dict[str, int] = {
++        "deflate": max_wbits,
++        "deflate-raw": -max_wbits,
++        "gzip": 16 + max_wbits,
++    }
++
++    compressor = ZLibBackend.compressobj(wbits=encoding_to_wbits[encoding])
++    yield (compressor, "deflate" if encoding.startswith("deflate") else encoding)
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++async def test_absolute_form_target_does_not_spoof_scheme(
++    aiohttp_server: AiohttpServer,
++) -> None:
++    """A plaintext absolute-form target with https must not look secure."""
++
++    async def handler(request: web.Request) -> web.Response:
++        return web.json_response(
++            {
++                "scheme": request.scheme,
++                "secure": request.secure,
++                "url": str(request.url),
++                "host": request.host,
++            }
++        )
++
++    app = web.Application()
++    app.router.add_get("/probe", handler)
++    server = await aiohttp_server(app)
++
++    reader, writer = await asyncio.open_connection(server.host, server.port)
++    try:
++        writer.write(
++            b"GET https://trusted.example/probe HTTP/1.1\r\n"
++            b"Host: trusted.example\r\n"
++            b"Connection: close\r\n\r\n"
++        )
++        await writer.drain()
++        raw = await asyncio.wait_for(reader.read(), 5)
++    finally:
++        writer.close()
++        with suppress(ConnectionResetError, BrokenPipeError):
++            await writer.wait_closed()
++
++    assert raw.startswith(b"HTTP/1.1 200 ")
++    assert json.loads(raw.split(b"\r\n\r\n", 1)[1]) == {
++        "scheme": "http",
++        "secure": False,
++        "url": "http://trusted.example/probe",
++        "host": "trusted.example",
++    }
++
++
++async def test_app_max_client_size(aiohttp_client: AiohttpClient) -> None:
++    async def handler(request: web.Request) -> NoReturn:
++        await request.post()
++        return web.Response(body=b"ok")
++
++    max_size = 1024**2
++    app = web.Application()
++    app.router.add_post("/", handler)
++    client = await aiohttp_client(app)
++    data = {"long_string": max_size * "x" + "xxx"}
++    with pytest.warns(ResourceWarning):
++        resp = await client.post("/", data=data)
++    assert 413 == resp.status
++    resp_text = await resp.text()
++    assert "Maximum request body size 1048576 exceeded" in resp_text
++
++    resp.release()
++
++
++def _multipart_form(count: int) -> aiohttp.FormData:
++    form = aiohttp.FormData(default_to_multipart=True)
++    for i in range(count):
++        form.add_field(f"f{i}", "v")
++    return form
++
++
++
++
++
++
++
++
++
++
++
++
++def _multipart_file_parts(count: int, body: bytes = b"") -> bytes:
++    """Raw multipart/form-data body of ``count`` file parts, boundary ``b``."""
++    return (
++        b"".join(
++            b'--b\r\nContent-Disposition: form-data; name="f%d"; '
++            b'filename="x"\r\n\r\n' % index + body + b"\r\n"
++            for index in range(count)
++        )
++        + b"--b--\r\n"
++    )
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++async def aiohttp_client_api_context_manager(aiohttp_server):
++    async def handler(request):
++        return web.Response()
++
++    app = web.Application()
++    app.router.add_route("GET", "/", handler)
++    server = await aiohttp_server(app)
++
++    async with aiohttp.ClientSession() as session:
++        async with session.get(server.make_url("/")) as resp:
++            assert resp.status == 200
++            assert resp.connection is None
++    assert resp.connection is None
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++

@@ -1,0 +1,178 @@
+diff --git a/wagtail/actions/copy_page.py b/wagtail/actions/copy_page.py
+index 2bd9e51164..ec77da8e5d 100644
+--- a/wagtail/actions/copy_page.py
++++ b/wagtail/actions/copy_page.py
+@@ -100,7 +100,7 @@ class CopyPageAction:
+                 )
+ 
+             if self.keep_live:
+-                destination_perms = self.to.permissions_for_user(self.user)
++                destination_perms = to.permissions_for_user(self.user)
+ 
+                 if not destination_perms.can_publish_subpage():
+                     raise CopyPagePermissionError(
+diff --git a/wagtail/actions/create_alias.py b/wagtail/actions/create_alias.py
+index c1ff37e83a..c5daff991e 100644
+--- a/wagtail/actions/create_alias.py
++++ b/wagtail/actions/create_alias.py
+@@ -84,6 +84,15 @@ class CreatePageAliasAction:
+                 "You cannot copy a tree branch recursively into itself"
+             )
+ 
++        if (
++            self.user
++            and not skip_permission_checks
++            and not self.page.permissions_for_user(self.user).can_copy_to(parent)
++        ):
++            raise CreatePageAliasPermissionError(
++                "You do not have permission to create an alias of this page."
++            )
++
+         if (
+             self.user
+             and not skip_permission_checks
+diff --git a/wagtail/admin/forms/pages.py b/wagtail/admin/forms/pages.py
+index 38eba97ea3..ada79691f7 100644
+--- a/wagtail/admin/forms/pages.py
++++ b/wagtail/admin/forms/pages.py
+@@ -5,6 +5,7 @@ from django.utils.translation import ngettext
+ 
+ from wagtail.admin import widgets
+ from wagtail.models import Page, PageViewRestriction
++from wagtail.permissions import page_permission_policy
+ 
+ from .models import WagtailAdminModelForm
+ from .view_restrictions import BaseViewRestrictionForm
+@@ -14,8 +15,9 @@ class CopyForm(forms.Form):
+     def __init__(self, *args, **kwargs):
+         # CopyPage must be passed a 'page' kwarg indicating the page to be copied
+         self.page = kwargs.pop("page")
+-        self.user = kwargs.pop("user", None)
+-        can_publish = kwargs.pop("can_publish")
++        self.user = kwargs.pop("user")
++        can_publish = page_permission_policy.user_has_permission(self.user, "publish")
++
+         super().__init__(*args, **kwargs)
+         self.fields["new_title"] = forms.CharField(
+             initial=self.page.title, label=_("New title")
+@@ -92,8 +94,25 @@ class CopyForm(forms.Form):
+         # New parent page given in form or parent of source, if parent_page is empty
+         parent_page = cleaned_data.get("new_parent_page") or self.page.get_parent()
+ 
+-        # check if user is allowed to create a page at given location.
+-        if not parent_page.permissions_for_user(self.user).can_add_subpage():
++        # creating an alias requires publish permission
++        is_publishing = cleaned_data.get("publish_copies") or cleaned_data.get("alias")
++
++        # If the user requested to publish the copies, check they're allowed to publish at the destination
++        if (
++            is_publishing
++            and not parent_page.permissions_for_user(self.user).can_publish_subpage()
++        ):
++            self._errors["new_parent_page"] = self.error_class(
++                [
++                    _('You do not have permission to publish pages at "%(page_title)s"')
++                    % {
++                        "page_title": parent_page.specific_deferred.get_admin_display_title()
++                    }
++                ]
++            )
++
++        # check if user is allowed to copy the pages.
++        if not self.page.permissions_for_user(self.user).can_copy_to(parent_page):
+             self._errors["new_parent_page"] = self.error_class(
+                 [
+                     _('You do not have permission to copy to page "%(page_title)s"')
+diff --git a/wagtail/admin/views/pages/copy.py b/wagtail/admin/views/pages/copy.py
+index 3e98b2cd97..49f4da6c39 100644
+--- a/wagtail/admin/views/pages/copy.py
++++ b/wagtail/admin/views/pages/copy.py
+@@ -1,4 +1,5 @@
+-from django.shortcuts import redirect
++from django.core.exceptions import PermissionDenied
++from django.shortcuts import get_object_or_404, redirect
+ from django.template.response import TemplateResponse
+ from django.utils.translation import gettext as _
+ 
+@@ -6,26 +7,22 @@ from wagtail import hooks
+ from wagtail.actions.copy_page import CopyPageAction
+ from wagtail.actions.create_alias import CreatePageAliasAction
+ from wagtail.admin import messages
+-from wagtail.admin.auth import user_has_any_page_permission, user_passes_test
+ from wagtail.admin.forms.pages import CopyForm
+ from wagtail.admin.utils import get_valid_next_url_from_request
+ from wagtail.models import Page
+ 
+ 
+-@user_passes_test(user_has_any_page_permission)
+ def copy(request, page_id):
+-    page = Page.objects.get(id=page_id)
++    page = get_object_or_404(Page, id=page_id)
++    page_perms = page.permissions_for_user(request.user)
++    if not page_perms.can_copy():
++        raise PermissionDenied
+ 
+     # Parent page defaults to parent of source page
+     parent_page = page.get_parent()
+ 
+-    # Check if the user has permission to publish subpages on the parent
+-    can_publish = parent_page.permissions_for_user(request.user).can_publish_subpage()
+-
+     form_class = getattr(page.specific_class, "copy_form_class", CopyForm)
+-    form = form_class(
+-        request.POST or None, user=request.user, page=page, can_publish=can_publish
+-    )
++    form = form_class(request.POST or None, user=request.user, page=page)
+ 
+     next_url = get_valid_next_url_from_request(request)
+ 
+@@ -52,9 +49,7 @@ def copy(request, page_id):
+             keep_live = can_publish and form.cleaned_data.get("publish_copies")
+ 
+             # Copy the page
+-            # Note that only users who can publish in the new parent page can create an alias.
+-            # This is because alias pages must always match their original page's state.
+-            if can_publish and form.cleaned_data.get("alias"):
++            if form.cleaned_data.get("alias"):
+                 action = CreatePageAliasAction(
+                     page.specific,
+                     recursive=form.cleaned_data.get("copy_subpages"),
+diff --git a/wagtail/models/pages.py b/wagtail/models/pages.py
+index da0a8d92ab..4c17dd38b7 100644
+--- a/wagtail/models/pages.py
++++ b/wagtail/models/pages.py
+@@ -2289,7 +2289,7 @@ class PagePermissionTester:
+         return self.can_delete(ignore_bulk=True)
+ 
+     def can_copy(self):
+-        return not self.page_is_root
++        return self.can_edit()
+ 
+     def can_move_to(self, destination):
+         # reject the logically impossible cases first
+@@ -2336,6 +2336,9 @@ class PagePermissionTester:
+             return True
+ 
+     def can_copy_to(self, destination, recursive=False):
++        if not self.can_copy():
++            return False
++
+         # reject the logically impossible cases first
+         # recursive can't copy to the same tree otherwise it will be on infinite loop
+         if recursive and (
+@@ -2358,14 +2361,7 @@ class PagePermissionTester:
+         # Inspect permissions on the destination
+         destination_perms = destination.permissions_for_user(self.user)
+ 
+-        if not destination.specific_class.creatable_subpage_models():
+-            return False
+-
+-        # we always need at least add permission in the target
+-        if "add" not in destination_perms.permissions:
+-            return False
+-
+-        return True
++        return destination_perms.can_add_subpage()
+ 
+     def can_view_revisions(self):
+         return not self.page_is_root

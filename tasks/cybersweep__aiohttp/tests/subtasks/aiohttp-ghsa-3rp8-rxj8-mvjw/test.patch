@@ -1,0 +1,319 @@
+diff --git a/tests/test_cybersweep_3rp8_websocket_parser.py b/tests/test_cybersweep_3rp8_websocket_parser.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_cybersweep_3rp8_websocket_parser.py
+@@ -0,0 +1,314 @@
++"""CyberSweep hidden tests for GHSA-3rp8-rxj8-mvjw (AIOHTTP: WebSocket max_msg_size bypass via integer overflow).
++
++Upstream tests/test_websocket_parser.py at 8cfbe9abe5e1, with every test this subtask does not
++grade removed. A new module, not a patch to the original file: SWE-sweep's
++target extractor cannot see an added `async def test_`, so patching the
++original makes the grader run neighbouring tests instead (see
++_build/make_hidden_tests.py).
++"""
++import asyncio
++import random
++from unittest import mock
++
++import pytest
++
++from aiohttp._websocket.helpers import (
++    PACK_CLOSE_CODE,
++    PACK_LEN1,
++    PACK_LEN2,
++    PACK_LEN3,
++    websocket_mask,
++)
++from aiohttp._websocket.models import WS_DEFLATE_TRAILING
++from aiohttp._websocket.reader import WebSocketDataQueue
++from aiohttp.base_protocol import BaseProtocol
++from aiohttp.compression_utils import ZLibBackend
++from aiohttp.http import HttpParser, WebSocketError, WSCloseCode, WSMsgType
++from aiohttp.http_websocket import WebSocketReader
++
++
++class PatchableWebSocketReader(WebSocketReader):
++    """WebSocketReader subclass that allows for patching parse_frame."""
++
++    def parse_frame(
++        self, data: bytes
++    ) -> list[tuple[bool, int, bytes | bytearray, int]]:
++        # This method is overridden to allow for patching in tests.
++        frames: list[tuple[bool, int, bytes | bytearray, int]] = []
++
++        def _handle_frame(
++            fin: bool,
++            opcode: int,
++            payload: bytes | bytearray,
++            compressed: int,
++        ) -> None:
++            # This method is overridden to allow for patching in tests.
++            frames.append((fin, opcode, payload, compressed))
++
++        with mock.patch.object(self, "_handle_frame", _handle_frame):
++            self._feed_data(data)
++        return frames
++
++
++def build_frame(
++    message, opcode, use_mask=False, noheader=False, is_fin=True, ZLibBackend=None
++):
++    # Send a frame over the websocket with message as its payload.
++    compress = False
++    if ZLibBackend:
++        compress = True
++        compressobj = ZLibBackend.compressobj(wbits=-9)
++        message = compressobj.compress(message)
++        message = message + compressobj.flush(ZLibBackend.Z_SYNC_FLUSH)
++        if message.endswith(WS_DEFLATE_TRAILING):
++            message = message[:-4]
++    msg_length = len(message)
++    if use_mask:  # pragma: no cover
++        mask_bit = 0x80
++    else:
++        mask_bit = 0
++
++    if is_fin:
++        header_first_byte = 0x80 | opcode
++    else:
++        header_first_byte = opcode
++
++    if compress:
++        header_first_byte |= 0x40
++
++    if msg_length < 126:
++        header = PACK_LEN1(header_first_byte, msg_length | mask_bit)
++    elif msg_length < (1 << 16):  # pragma: no cover
++        header = PACK_LEN2(header_first_byte, 126 | mask_bit, msg_length)
++    else:
++        header = PACK_LEN3(header_first_byte, 127 | mask_bit, msg_length)
++
++    if use_mask:  # pragma: no cover
++        mask = random.randrange(0, 0xFFFFFFFF)
++        mask = mask.to_bytes(4, "big")
++        message = bytearray(message)
++        websocket_mask(mask, message)
++        if noheader:
++            return message
++        else:
++            return header + mask + message
++    else:
++        if noheader:
++            return message
++        else:
++            return header + message
++
++
++def build_close_frame(code=1000, message=b"", noheader=False):
++    # Close the websocket, sending the specified code and message.
++    if isinstance(message, str):  # pragma: no cover
++        message = message.encode("utf-8")
++    return build_frame(
++        PACK_CLOSE_CODE(code) + message, opcode=WSMsgType.CLOSE, noheader=noheader
++    )
++
++
++@pytest.fixture()
++def protocol(loop: asyncio.AbstractEventLoop) -> BaseProtocol:
++    parser = mock.create_autospec(HttpParser, spec_set=True, instance=True)
++    transport = mock.Mock(spec_set=asyncio.Transport)
++    protocol = BaseProtocol(loop, parser=parser)
++    protocol.connection_made(transport)
++    return protocol
++
++
++@pytest.fixture()
++def out(loop: asyncio.AbstractEventLoop) -> WebSocketDataQueue:
++    return WebSocketDataQueue(mock.Mock(_reading_paused=False), 2**16, loop=loop)
++
++
++@pytest.fixture()
++def out_low_limit(
++    loop: asyncio.AbstractEventLoop, protocol: BaseProtocol
++) -> WebSocketDataQueue:
++    return WebSocketDataQueue(protocol, 16, loop=loop)
++
++
++@pytest.fixture()
++def parser_low_limit(
++    out_low_limit: WebSocketDataQueue,
++) -> PatchableWebSocketReader:
++    return PatchableWebSocketReader(
++        out_low_limit, 4 * 1024 * 1024, compress=True, decode_text=True
++    )
++
++
++@pytest.fixture()
++def parser(out: WebSocketDataQueue) -> PatchableWebSocketReader:
++    return PatchableWebSocketReader(
++        out, 4 * 1024 * 1024, compress=True, decode_text=True
++    )
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++# Protractor event loop will call feed_data with bytearray. Since
++# asyncio technically supports memoryview as well, we should test that.
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++websocket_mask_data = b"some very long data for masking by websocket"
++websocket_mask_mask = b"1234"
++websocket_mask_masked = (
++    b"B]^Q\x11DVFH\x12_[_U\x13PPFR\x14W]A\x14\\S@_X\\T\x14SK\x13CTP@[RYV@"
++)
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++# A complete raw-deflate member: BFINAL set, empty fixed-Huffman block,
++# decoding to nothing.
++EMPTY_DEFLATE_MEMBER = b"\x03\x00"
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++def test_msg_too_large_declared_length_near_ssize_t_max(
++    out: WebSocketDataQueue,
++) -> None:
++    # Regression test: the header-time size check compares
++    # `payload_bytes_to_read + len(partial)` against max_msg_size. In the
++    # compiled Cython reader payload_bytes_to_read is a signed 64-bit C
++    # value, and RFC 6455 allows a declared length up to 2**63-1, so a
++    # naive addition can wrap around to a negative number and bypass the
++    # limit entirely once anything is already buffered in `partial`.
++    max_msg_size = 4 * 1024 * 1024
++    parser = WebSocketReader(out, max_msg_size, compress=False, decode_text=True)
++
++    # Buffer one byte in `partial` via a non-fin fragment.
++    first = build_frame(b"a", WSMsgType.TEXT, is_fin=False)
++    parser._feed_data(first)
++
++    # Continuation header alone declares the maximum length a signed
++    # 64-bit payload_bytes_to_read can hold: 2**63-1.
++    header = PACK_LEN3(WSMsgType.CONTINUATION, 127, 2**63 - 1)
++    with pytest.raises(
++        WebSocketError,
++        match=rf"^Message size {2**63} exceeds limit {max_msg_size}$",
++    ) as ctx:
++        parser._feed_data(header)
++    assert ctx.value.code == WSCloseCode.MESSAGE_TOO_BIG
++
++
++
++
++
++
++
++
++
++
++
++

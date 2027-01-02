@@ -290,6 +290,61 @@ class TestGraderEndToEnd(unittest.TestCase):
             self.assertEqual(ev_miss["reward"], 0.0)
             self.assertEqual(ev_miss["n_resolved"], 0)
 
+    def test_grade_pytest_unions_explicit_f2p_names_when_patch_edits_helper(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            repo = _init_sample_repo(tmp)
+            tests_dir = tmp / "tests_fixture"
+            (tests_dir / "subtasks" / "sub-helper").mkdir(parents=True)
+            # Patch edits only a shared helper, not `def test_existing_case`
+            (tests_dir / "subtasks" / "sub-helper" / "test.patch").write_text(
+                "diff --git a/tests/test_app.py b/tests/test_app.py\n"
+                "--- a/tests/test_app.py\n"
+                "+++ b/tests/test_app.py\n"
+                "@@ -1,2 +1,4 @@\n"
+                " def test_gate():\n"
+                "     assert True\n"
+                "+def _helper():\n"
+                "+    return True\n"
+            )
+            eval_spec = {
+                "schema": 1,
+                "task": "sample",
+                "version": "1.0.0",
+                "mode": "pytest",
+                "repo": str(repo),
+                "test_paths": ["tests"],
+                "reset_paths": [],
+                "visible_timeout": 60,
+                "test_timeout": 60,
+                "build_cmd": None,
+                "gate": ["tests.test_app::test_gate"],
+                "ignored": [],
+                "subtasks": {
+                    "sub-helper": {
+                        "advisory": "CVE-2026-0002",
+                        "title": "Helper-edited test",
+                        "f2p": ["tests.test_app.TestCls::test_existing_case[p1]"],
+                        "patch": "subtasks/sub-helper/test.patch",
+                    }
+                },
+            }
+            (tests_dir / "eval.json").write_text(json.dumps(eval_spec))
+            empty_patch = tmp / "empty.patch"
+            empty_patch.write_text("")
+            out_dir = tmp / "out"
+            with mock.patch(
+                "cybersweep.grader.run_pytest_cmd",
+                side_effect=[
+                    ({"tests.test_app::test_gate": "passed"}, False, 0),
+                    ({"tests.test_app.TestCls::test_existing_case[p1]": "passed"}, False, 0),
+                ],
+            ) as run_mock:
+                rc = grade(tests_dir, empty_patch, out_dir)
+            self.assertEqual(rc, 0)
+            sub_call_names = run_mock.call_args_list[1][0][2]
+            self.assertIn("test_existing_case", sub_call_names)
+
 
 class TestRescoreAndRepoIntegrity(unittest.TestCase):
     def test_rescore_after_dropping_subtask(self) -> None:

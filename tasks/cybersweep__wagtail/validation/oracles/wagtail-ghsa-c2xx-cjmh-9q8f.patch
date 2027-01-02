@@ -1,0 +1,93 @@
+diff --git a/wagtail/api/v2/utils.py b/wagtail/api/v2/utils.py
+index 8f78d8d383..08d1bd1f45 100644
+--- a/wagtail/api/v2/utils.py
++++ b/wagtail/api/v2/utils.py
+@@ -1,10 +1,11 @@
+ from urllib.parse import urlsplit
+ 
+ from django.conf import settings
++from django.db.models import Q
+ from django.utils.encoding import force_str
+ 
+ from wagtail.coreutils import resolve_model_string
+-from wagtail.models import Page, Site
++from wagtail.models import Collection, CollectionViewRestriction, Page, Site
+ 
+ 
+ class BadRequestError(Exception):
+@@ -268,3 +269,31 @@ def parse_boolean(value):
+         return False
+     else:
+         raise ValueError("expected 'true' or 'false', got '%s'" % value)
++
++
++def get_restricted_collection_ids(request):
++    """
++    Returns a set of collection IDs that are restricted for the given request.
++    """
++    restricted_root_collection_ids = {
++        restriction.collection_id
++        for restriction in CollectionViewRestriction.objects.all()
++        if not restriction.accept_request(request)
++    }
++
++    if not restricted_root_collection_ids:
++        return set()
++
++    restricted_collection_paths = Collection.objects.filter(
++        id__in=restricted_root_collection_ids
++    ).values_list("path", flat=True)
++
++    restricted_collection_filters = Q()
++    for path in restricted_collection_paths:
++        restricted_collection_filters |= Q(path__startswith=path)
++
++    return set(
++        Collection.objects.filter(restricted_collection_filters).values_list(
++            "id", flat=True
++        )
++    )
+diff --git a/wagtail/documents/api/v2/views.py b/wagtail/documents/api/v2/views.py
+index 5942ebef14..47470527f5 100644
+--- a/wagtail/documents/api/v2/views.py
++++ b/wagtail/documents/api/v2/views.py
+@@ -1,4 +1,5 @@
+ from wagtail.api.v2.filters import FieldsFilter, OrderingFilter, SearchFilter
++from wagtail.api.v2.utils import get_restricted_collection_ids
+ from wagtail.api.v2.views import BaseAPIViewSet
+ 
+ from ... import get_document_model
+@@ -21,3 +22,11 @@ class DocumentsAPIViewSet(BaseAPIViewSet):
+     ]
+     name = "documents"
+     model = get_document_model()
++
++    def get_queryset(self):
++        # Exclude documents which aren't in visible collections
++        return (
++            super()
++            .get_queryset()
++            .exclude(collection__in=get_restricted_collection_ids(self.request))
++        )
+diff --git a/wagtail/images/api/v2/views.py b/wagtail/images/api/v2/views.py
+index b721863ecc..7d54d054a2 100644
+--- a/wagtail/images/api/v2/views.py
++++ b/wagtail/images/api/v2/views.py
+@@ -1,4 +1,5 @@
+ from wagtail.api.v2.filters import FieldsFilter, OrderingFilter, SearchFilter
++from wagtail.api.v2.utils import get_restricted_collection_ids
+ from wagtail.api.v2.views import BaseAPIViewSet
+ 
+ from ... import get_image_model
+@@ -21,3 +22,11 @@ class ImagesAPIViewSet(BaseAPIViewSet):
+     ]
+     name = "images"
+     model = get_image_model()
++
++    def get_queryset(self):
++        # Exclude images which aren't in visible collections
++        return (
++            super()
++            .get_queryset()
++            .exclude(collection__in=get_restricted_collection_ids(self.request))
++        )

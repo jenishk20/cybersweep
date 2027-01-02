@@ -1,0 +1,13 @@
+diff --git a/wagtail/admin/rich_text/converters/editor_html.py b/wagtail/admin/rich_text/converters/editor_html.py
+index d7cd0c36b6..7571ddc5f5 100644
+--- a/wagtail/admin/rich_text/converters/editor_html.py
++++ b/wagtail/admin/rich_text/converters/editor_html.py
+@@ -91,7 +91,7 @@ class DbWhitelister(Whitelister):
+             tag.replace_with(embed_tag)
+         elif tag.name == "a" and "data-linktype" in tag.attrs:
+             # first, whitelist the contents of this tag
+-            for child in tag.contents:
++            for child in list(tag.contents):
+                 self.clean_node(doc, child)
+ 
+             link_type = tag["data-linktype"]

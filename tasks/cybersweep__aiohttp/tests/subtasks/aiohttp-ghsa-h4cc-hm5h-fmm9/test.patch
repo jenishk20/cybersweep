@@ -1,0 +1,872 @@
+diff --git a/tests/test_cybersweep_h4cc_compression_utils.py b/tests/test_cybersweep_h4cc_compression_utils.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_cybersweep_h4cc_compression_utils.py
+@@ -0,0 +1,205 @@
++"""CyberSweep hidden tests for GHSA-h4cc-hm5h-fmm9 (AIOHTTP: Concatenated compressed streams cause excessive CPU).
++
++Upstream tests/test_compression_utils.py at d925a80539ff, with every test this subtask does not
++grade removed. A new module, not a patch to the original file: SWE-sweep's
++target extractor cannot see an added `async def test_`, so patching the
++original makes the grader run neighbouring tests instead (see
++_build/make_hidden_tests.py).
++"""
++"""Tests for compression utils."""
++
++import gzip
++import os
++import sys
++import zlib
++from typing import Any
++
++import pytest
++
++from aiohttp.compression_utils import MAX_DECOMPRESS_MEMBERS, MEMBER_WINDOW_MAX, MEMBER_WINDOW_MIN, TooManyMembersError, ZLibDecompressObjProtocol, ZLibDecompressor, ZSTDDecompressor
++
++try:
++    if sys.version_info >= (3, 14):
++        import compression.zstd as zstandard  # noqa: I900
++    else:
++        import backports.zstd as zstandard
++except ImportError:  # pragma: no cover
++    zstandard = None  # type: ignore[assignment]
++
++
++class _RecordingDecompressObj:
++    """decompressobj proxy recording the size of every buffer fed to it."""
++
++    def __init__(self, obj: ZLibDecompressObjProtocol, feeds: list[int]) -> None:
++        self._obj = obj
++        self._feeds = feeds
++
++    def __getattr__(self, name: str) -> Any:
++        return getattr(self._obj, name)
++
++    def decompress(self, data: Any, max_length: int = 0) -> bytes:
++        self._feeds.append(len(data))
++        return self._obj.decompress(data, max_length)
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++def test_zlib_gzip_multi_member_walks_input_once(
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """Every member is decoded from a bounded window, not from the whole tail.
++
++    A fresh decompressor copies everything past the member it decodes into
++    unused_data, so handing it the rest of the buffer at each boundary is
++    quadratic: this blob would push ~6GiB through unused_data.
++    """
++    blob = gzip.compress(b"") * (MAX_DECOMPRESS_MEMBERS - 1)
++    d = ZLibDecompressor(encoding="gzip")
++    feeds: list[int] = []
++    decompressobj = d._zlib_backend.decompressobj
++
++    def recording(*, wbits: int) -> _RecordingDecompressObj:
++        return _RecordingDecompressObj(decompressobj(wbits=wbits), feeds)
++
++    monkeypatch.setattr(d._zlib_backend, "decompressobj", recording)
++    assert d.decompress_sync(blob) == b""
++    assert max(feeds) <= MEMBER_WINDOW_MAX
++    assert sum(feeds) < 8 * len(blob)
++
++
++def test_zlib_deflate_multi_member_window_doubles(
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    """A member outgrowing the window is fed in doubling slices, then capped.
++
++    The schedule has to adapt to member size, because the peer chooses it: a
++    fixed large window copies everything past a small member's end into
++    unused_data (a member of window+1 bytes costs a whole window per byte of
++    progress), while a fixed small one needs a call per 64 bytes of a large
++    member.
++    """
++    co = zlib.compressobj(wbits=-15)
++    small = co.compress(b"x") + co.flush()
++    co = zlib.compressobj(wbits=-15)
++    # Incompressible, so the member's wire size exceeds the whole ramp below.
++    large = co.compress(os.urandom(200 * 1024)) + co.flush()
++
++    d = ZLibDecompressor(encoding="deflate", suppress_deflate_header=True)
++    feeds: list[int] = []
++    decompressobj = d._zlib_backend.decompressobj
++
++    def recording(*, wbits: int) -> _RecordingDecompressObj:
++        return _RecordingDecompressObj(decompressobj(wbits=wbits), feeds)
++
++    monkeypatch.setattr(d._zlib_backend, "decompressobj", recording)
++    out = d.decompress_sync(small + large)
++
++    assert len(out) == 1 + 200 * 1024
++    ramp = [MEMBER_WINDOW_MIN << i for i in range(11)]  # 64 .. 65536
++    assert ramp[-1] == MEMBER_WINDOW_MAX
++    assert feeds[: len(ramp)] == ramp
++    assert max(feeds) == MEMBER_WINDOW_MAX
++
++
++def test_zlib_deflate_max_length_exhausted_mid_member() -> None:
++    """Output can run out partway through a member, splitting the input in two.
++
++    The bytes the cap left unconsumed stay on the decompressor as
++    unconsumed_tail while the windows not yet fed become pending, so resuming
++    has to feed unconsumed_tail first or the member decodes as garbage.
++    """
++    co = zlib.compressobj(wbits=-15)
++    first_member = co.compress(b"x") + co.flush()
++    body = b"A" * 100_000
++    co = zlib.compressobj(wbits=-15)
++    # Compresses small enough to span several windows, expands far past the cap.
++    second_member = co.compress(body) + co.flush()
++    assert len(second_member) > MEMBER_WINDOW_MIN
++
++    d = ZLibDecompressor(encoding="deflate", suppress_deflate_header=True)
++    out = d.decompress_sync(first_member + second_member, max_length=1000)
++    split_seen = bool(d._decompressor.unconsumed_tail) and (
++        d._pending_unused_data is not None
++    )
++    while d.data_available:
++        out += d.decompress_sync(b"", max_length=1000)
++
++    assert split_seen, "walk never suspended mid-member"
++    assert out == b"x" + body
++
++
++def test_zlib_deflate_member_flood_rejected() -> None:
++    """Zero-output members never decrement max_length, cap must stop them."""
++    co = zlib.compressobj(wbits=-15)
++    empty_member = co.compress(b"") + co.flush()  # 2-byte empty raw-deflate member
++    d = ZLibDecompressor(encoding="deflate", suppress_deflate_header=True)
++    with pytest.raises(TooManyMembersError):
++        d.decompress_sync(empty_member * 5000, max_length=262144)
++
++
++def test_zlib_deflate_members_at_limit() -> None:
++    """The limit counts the member decoded before the walk started."""
++    co = zlib.compressobj(wbits=-15)
++    empty_member = co.compress(b"") + co.flush()
++    d = ZLibDecompressor(encoding="deflate", suppress_deflate_header=True)
++    assert d.decompress_sync(empty_member * MAX_DECOMPRESS_MEMBERS) == b""
++
++
++def test_zlib_deflate_members_one_over_limit() -> None:
++    co = zlib.compressobj(wbits=-15)
++    empty_member = co.compress(b"") + co.flush()
++    d = ZLibDecompressor(encoding="deflate", suppress_deflate_header=True)
++    with pytest.raises(TooManyMembersError):
++        d.decompress_sync(empty_member * (MAX_DECOMPRESS_MEMBERS + 1))
++
++
++@pytest.mark.parametrize("max_length", (0, 262144), ids=("unlimited", "capped"))
++def test_zlib_gzip_many_members(max_length: int) -> None:
++    """A call may decode up to the member limit, resuming across calls."""
++    member = gzip.compress(b"A" * 64)
++    count = MAX_DECOMPRESS_MEMBERS
++    d = ZLibDecompressor(encoding="gzip")
++    out = d.decompress_sync(member * count, max_length=max_length)
++    while d.data_available:
++        out += d.decompress_sync(b"", max_length=max_length)
++    assert out == b"A" * 64 * count
++
++
++def test_zlib_gzip_empty_members_interleaved_with_output() -> None:
++    blob = (gzip.compress(b"") + gzip.compress(b"DATA")) * 20
++    d = ZLibDecompressor(encoding="gzip")
++    assert d.decompress_sync(blob) == b"DATA" * 20
++
++
++@pytest.mark.skipif(zstandard is None, reason="zstandard is not installed")
++def test_zstd_frame_flood_rejected() -> None:
++    """Multi-frame zstd shares the walk, so it shares the limit."""
++    d = ZSTDDecompressor()
++    with pytest.raises(TooManyMembersError):
++        d.decompress_sync(zstandard.compress(b"") * 5000)
++
++
++@pytest.mark.skipif(zstandard is None, reason="zstandard is not installed")
++def test_zstd_many_frames() -> None:
++    frame = zstandard.compress(b"B" * 64)
++    count = MAX_DECOMPRESS_MEMBERS
++    d = ZSTDDecompressor()
++    assert d.decompress_sync(frame * count) == b"B" * 64 * count
+diff --git a/tests/test_cybersweep_h4cc_http_parser.py b/tests/test_cybersweep_h4cc_http_parser.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_cybersweep_h4cc_http_parser.py
+@@ -0,0 +1,657 @@
++"""CyberSweep hidden tests for GHSA-h4cc-hm5h-fmm9 (AIOHTTP: Concatenated compressed streams cause excessive CPU).
++
++Upstream tests/test_http_parser.py at d925a80539ff, with every test this subtask does not
++grade removed. A new module, not a patch to the original file: SWE-sweep's
++target extractor cannot see an added `async def test_`, so patching the
++original makes the grader run neighbouring tests instead (see
++_build/make_hidden_tests.py).
++"""
++# Tests for aiohttp/protocol.py
++
++import asyncio
++import gzip
++import re
++import sys
++from collections.abc import Iterator
++from typing import Any
++from unittest import mock
++
++import pytest
++from yarl import URL
++
++import aiohttp
++from aiohttp import http_exceptions
++from aiohttp.base_protocol import BaseProtocol
++from aiohttp.client_proto import ResponseHandler
++from aiohttp.helpers import DEFAULT_CHUNK_SIZE
++from aiohttp.http_parser import HeadersParser, HttpPayloadParser, HttpRequestParser, HttpRequestParserPy, HttpResponseParser, HttpResponseParserPy
++from aiohttp.web_protocol import RequestHandler
++from aiohttp.web_server import Server
++
++try:
++    try:
++        import brotlicffi as brotli
++    except ImportError:
++        import brotli
++except ImportError:
++    brotli = None
++
++try:
++    if sys.version_info >= (3, 14):
++        import compression.zstd as zstandard  # noqa: I900
++    else:
++        import backports.zstd as zstandard
++except ImportError:
++    zstandard = None  # type: ignore[assignment]
++
++REQUEST_PARSERS = [HttpRequestParserPy]
++RESPONSE_PARSERS = [HttpResponseParserPy]
++
++try:
++    from aiohttp.http_parser import HttpRequestParserC, HttpResponseParserC
++
++    REQUEST_PARSERS.append(HttpRequestParserC)
++    RESPONSE_PARSERS.append(HttpResponseParserC)
++except ImportError:  # pragma: no cover
++    pass
++
++
++@pytest.fixture
++def server() -> Any:
++    return mock.create_autospec(
++        Server,
++        request_factory=mock.Mock(),
++        request_handler=mock.AsyncMock(),
++        instance=True,
++    )
++
++
++@pytest.fixture
++def protocol() -> Any:
++    return mock.create_autospec(
++        BaseProtocol,
++        spec_set=True,
++        instance=True,
++    )
++
++
++def _gen_ids(parsers: list[Any]) -> list[str]:
++    return [
++        "py-parser" if parser.__module__ == "aiohttp.http_parser" else "c-parser"
++        for parser in parsers
++    ]
++
++
++@pytest.fixture(params=REQUEST_PARSERS, ids=_gen_ids(REQUEST_PARSERS))
++def parser(
++    loop: asyncio.AbstractEventLoop,
++    server: Server,
++    request: pytest.FixtureRequest,
++) -> Iterator[HttpRequestParser]:
++    protocol = RequestHandler(server, loop=loop)
++
++    # Parser implementations
++    parser = request.param(
++        protocol,
++        loop,
++        DEFAULT_CHUNK_SIZE,
++        max_line_size=8190,
++        max_headers=128,
++        max_field_size=8190,
++    )
++    protocol._force_close = False
++    protocol._parser = parser
++    with mock.patch.object(protocol, "transport", True):
++        yield parser
++
++
++@pytest.fixture(params=REQUEST_PARSERS, ids=_gen_ids(REQUEST_PARSERS))
++def request_cls(request: Any):
++    # Request Parser class
++    return request.param
++
++
++@pytest.fixture(params=RESPONSE_PARSERS, ids=_gen_ids(RESPONSE_PARSERS))
++def response(
++    loop: asyncio.AbstractEventLoop,
++    request: pytest.FixtureRequest,
++) -> HttpResponseParser:
++    protocol = ResponseHandler(loop)
++
++    # Parser implementations
++    parser = request.param(
++        protocol,
++        loop,
++        DEFAULT_CHUNK_SIZE,
++        max_line_size=8190,
++        max_headers=128,
++        max_field_size=8190,
++        read_until_eof=True,
++    )
++    protocol._parser = parser
++    return parser  # type: ignore[no-any-return]
++
++
++@pytest.fixture(params=RESPONSE_PARSERS, ids=_gen_ids(RESPONSE_PARSERS))
++def response_cls(request: Any):
++    # Parser implementations
++    return request.param
++
++
++@pytest.fixture
++def stream():
++    return mock.Mock()
++
++
++
++
++_PIPELINED_GET = b"GET / HTTP/1.1\r\nHost: a\r\n\r\n"
++
++
++def _build_request_parser(
++    request_cls: type[HttpRequestParser],
++    protocol: BaseProtocol,
++    loop: asyncio.AbstractEventLoop,
++    max_msg_queue_size: int,
++) -> HttpRequestParser:
++    return request_cls(
++        protocol,
++        loop,
++        DEFAULT_CHUNK_SIZE,
++        max_line_size=8190,
++        max_headers=128,
++        max_field_size=8190,
++        max_msg_queue_size=max_msg_queue_size,
++    )
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++@pytest.fixture
++def xfail_c_parser_status(request) -> None:
++    if isinstance(request.getfixturevalue("parser"), HttpRequestParserPy):
++        return
++    request.node.add_marker(
++        pytest.mark.xfail(
++            reason="Regression test for Py parser. May match C behaviour later.",
++            raises=http_exceptions.BadStatusLine,
++        )
++    )
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++_pad: dict[bytes, str] = {
++    b"": "empty",
++    # not a typo. Python likes triple zero
++    b"\000": "NUL",
++    b" ": "SP",
++    b"  ": "SPSP",
++    # not a typo: both 0xa0 and 0x0a in case of 8-bit fun
++    b"\n": "LF",
++    b"\xa0": "NBSP",
++    b"\t ": "TABSP",
++}
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++_num: dict[bytes, str] = {
++    # dangerous: accepted by Python int()
++    # unicodedata.category("\U0001D7D9") == 'Nd'
++    "\N{mathematical double-struck digit one}".encode(): "utf8digit",
++    # only added for interop tests, refused by Python int()
++    # unicodedata.category("\U000000B9") == 'No'
++    "\N{superscript one}".encode(): "utf8number",
++    "\N{superscript one}".encode("latin-1"): "latin1number",
++}
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++@pytest.fixture
++def xfail_c_parser_url(request) -> None:
++    if isinstance(request.getfixturevalue("parser"), HttpRequestParserPy):
++        return
++    request.node.add_marker(
++        pytest.mark.xfail(
++            reason="Regression test for Py parser. May match C behaviour later.",
++            raises=http_exceptions.InvalidURLError,
++        )
++    )
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++# The C parser builds its error message from a snippet of the fed buffer. That
++# snippet must be sliced out of the bounded ``data`` bytes object; materializing the
++# raw llhttp error-position pointer instead runs strlen past the end of the buffer.
++# These tests pin the snippet to bytes that lie inside the fed input, and cover error
++# positions right at the buffer end where the over-read used to happen.
++
++_CHUNKED_RESP_HDR = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
++
++# (malformed body appended to a chunked response header, expected error snippet,
++# llhttp error reason)
++_BAD_CHUNKED_RESPONSES = [
++    (b"0\rX\r\n\r\n", b"0\rX", "Expected LF after chunk size"),
++    (b"5\r\nhello\rX\r\n0\r\n\r\n", b"hello\rX", "Expected LF after chunk data"),
++    (b"5\r\nhelloXY\r\n0\r\n\r\n", b"helloXY", "Expected LF after chunk data"),
++    (b"1\r\nA\rB\r\n0\r\n\r\n", b"A\rB", "Expected LF after chunk data"),
++    (b"0_2e\r\n\r\n", b"0_2e", "Invalid character in chunk size"),
++]
++
++# Same, but the buffer ends exactly at the offending byte so the error position sits
++# at the end of the input with no trailing CRLF to bound the old strlen-based slice.
++_BAD_CHUNKED_RESPONSES_AT_END = [
++    (b"0\rX", b"0\rX", "Expected LF after chunk size"),
++    (b"5\r\nhello\rX", b"hello\rX", "Expected LF after chunk data"),
++    (b"0_", b"0_", "Invalid character in chunk size"),
++]
++
++_BAD_REQUESTS_AT_END = [
++    (b"GET / HTTP/1.1\r\nHost: x\n", b"Host: x\n"),
++    (b"POST / HTTP/1.1\r\nHost: x\r\nA: b\x01", b"A: b\x01"),
++]
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++    # TODO: Add assertion of trailers when API added.
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++class TestParsePayload:
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++    async def test_http_payload_gzip_empty_member_flood(
++        self, protocol: BaseProtocol
++    ) -> None:
++        """A body of many empty members is rejected, not decoded.
++
++        Empty members decode to nothing, so must fail from the member limit.
++        """
++        payload = gzip.compress(b"") * 20000
++        out = aiohttp.StreamReader(
++            protocol, DEFAULT_CHUNK_SIZE, loop=asyncio.get_running_loop()
++        )
++        p = HttpPayloadParser(
++            out,
++            length=len(payload),
++            compression="gzip",
++            headers_parser=HeadersParser(),
++        )
++        with pytest.raises(http_exceptions.ContentEncodingError):
++            p.feed_data(payload)
++
++
++
++
++
++
++
++
++
++
++
++

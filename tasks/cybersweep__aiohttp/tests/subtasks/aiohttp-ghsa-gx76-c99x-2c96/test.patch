@@ -1,0 +1,670 @@
+diff --git a/tests/test_cybersweep_gx76_client_session.py b/tests/test_cybersweep_gx76_client_session.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_cybersweep_gx76_client_session.py
+@@ -0,0 +1,316 @@
++"""CyberSweep hidden tests for GHSA-gx76-c99x-2c96 (AIOHTTP: Cookie from subdomain can remove Host-Only Scope fr).
++
++Upstream tests/test_client_session.py at 6a07c171ef9f, with every test this subtask does not
++grade removed. A new module, not a patch to the original file: SWE-sweep's
++target extractor cannot see an added `async def test_`, so patching the
++original makes the grader run neighbouring tests instead (see
++_build/make_hidden_tests.py).
++"""
++import io
++from collections import deque
++from collections.abc import Iterator
++from http.cookies import BaseCookie, SimpleCookie
++from types import MappingProxyType
++from typing import Any, cast
++from unittest import mock
++
++import pytest
++from yarl import URL
++
++import aiohttp
++from aiohttp import CookieJar, abc, client, hdrs, web
++from aiohttp.client import ClientSession
++from aiohttp.connector import BaseConnector
++from aiohttp.pytest_plugin import AiohttpServer
++from aiohttp.test_utils import TestServer
++
++
++@pytest.fixture
++def connector(loop):
++    async def make_conn():
++        return BaseConnector(loop=loop)
++
++    conn = loop.run_until_complete(make_conn())
++    proto = mock.Mock()
++    proto.closed = loop.create_future()
++    proto.closed.set_result(None)
++    conn._conns["a"] = deque([(proto, 123)])
++    yield conn
++    loop.run_until_complete(conn.close())
++
++
++@pytest.fixture
++def create_session(loop):
++    session = None
++
++    async def maker(*args, **kwargs):
++        nonlocal session
++        session = ClientSession(*args, loop=loop, **kwargs)
++        return session
++
++    yield maker
++    if session is not None:
++        loop.run_until_complete(session.close())
++
++
++@pytest.fixture
++def session(create_session, loop):
++    return loop.run_until_complete(create_session())
++
++
++@pytest.fixture
++def params():
++    return dict(
++        headers={"Authorization": "Basic ..."},
++        max_redirects=2,
++        encoding="latin1",
++        version=aiohttp.HttpVersion10,
++        compress="deflate",
++        chunked=True,
++        expect100=True,
++        read_until_eof=False,
++    )
++
++
++@pytest.fixture
++async def auth_server(aiohttp_server: AiohttpServer) -> TestServer:
++    """Create a server with an auth handler that returns auth header or 'no_auth'."""
++
++    async def handler(request: web.Request) -> web.Response:
++        auth_header = request.headers.get(hdrs.AUTHORIZATION)
++        if auth_header:
++            return web.Response(text=f"auth:{auth_header}")
++        return web.Response(text="no_auth")
++
++    app = web.Application()
++    app.router.add_get("/", handler)
++    return await aiohttp_server(app)
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++async def test_cookie_jar_usage(loop: Any, aiohttp_client: Any) -> None:
++    req_url = None
++
++    class MockCookieJar(abc.AbstractCookieJar):
++        def __init__(self) -> None:
++            self._update_cookies_mock = mock.Mock()
++            self._filter_cookies_mock = mock.Mock(return_value=BaseCookie())
++            self._clear_mock = mock.Mock()
++            self._clear_domain_mock = mock.Mock()
++            self._items: list[Any] = []
++
++        @property
++        def unsafe(self) -> bool:
++            return False
++
++        @property
++        def quote_cookie(self) -> bool:
++            return True
++
++        @property
++        def cookies(self) -> MappingProxyType[tuple[str, str], SimpleCookie]:
++            return MappingProxyType({})
++
++        @property
++        def host_only_cookies(self) -> frozenset[tuple[str, str, str]]:
++            return frozenset()
++
++        def clear(self, predicate: abc.ClearCookiePredicate | None = None) -> None:
++            self._clear_mock(predicate)
++
++        def clear_domain(self, domain: str) -> None:
++            self._clear_domain_mock(domain)
++
++        def update_cookies(self, cookies: Any, response_url: URL = URL()) -> None:
++            self._update_cookies_mock(cookies, response_url)
++
++        def filter_cookies(self, request_url: URL) -> BaseCookie[str]:
++            return cast(BaseCookie[str], self._filter_cookies_mock(request_url))
++
++        def __len__(self) -> int:
++            return len(self._items)
++
++        def __iter__(self) -> Iterator[Any]:
++            return iter(self._items)
++
++    jar = MockCookieJar()
++
++    assert jar.quote_cookie is True
++    assert jar.unsafe is False
++    assert jar.cookies == MappingProxyType({})
++    assert jar.host_only_cookies == frozenset()
++    assert len(jar) == 0
++    assert list(jar) == []
++    jar.clear()
++    jar.clear_domain("example.com")
++
++    async def handler(request):
++        nonlocal req_url
++        req_url = "http://%s/" % request.host
++
++        resp = web.Response()
++        resp.set_cookie("response", "resp_value")
++        return resp
++
++    app = web.Application()
++    app.router.add_route("GET", "/", handler)
++    session = await aiohttp_client(
++        app, cookies={"request": "req_value"}, cookie_jar=jar
++    )
++
++    # Updating the cookie jar with initial user defined cookies
++    jar._update_cookies_mock.assert_called_with({"request": "req_value"}, URL())
++
++    jar._update_cookies_mock.reset_mock()
++    resp = await session.get("/")
++    await resp.release()
++
++    # Filtering the cookie jar before sending the request,
++    # getting the request URL as only parameter
++    jar._filter_cookies_mock.assert_called_with(URL(req_url))
++
++    # Updating the cookie jar with the response cookies
++    assert jar._update_cookies_mock.called
++    resp_cookies = jar._update_cookies_mock.call_args[0][0]
++    # Now update_cookies is called with a list of tuples
++    assert isinstance(resp_cookies, list)
++    assert len(resp_cookies) == 1
++    assert resp_cookies[0][0] == "response"
++    assert resp_cookies[0][1].value == "resp_value"
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
+diff --git a/tests/test_cybersweep_gx76_cookiejar.py b/tests/test_cybersweep_gx76_cookiejar.py
+new file mode 100644
+--- /dev/null
++++ b/tests/test_cybersweep_gx76_cookiejar.py
+@@ -0,0 +1,344 @@
++"""CyberSweep hidden tests for GHSA-gx76-c99x-2c96 (AIOHTTP: Cookie from subdomain can remove Host-Only Scope fr).
++
++Upstream tests/test_cookiejar.py at 6a07c171ef9f, with every test this subtask does not
++grade removed. A new module, not a patch to the original file: SWE-sweep's
++target extractor cannot see an added `async def test_`, so patching the
++original makes the grader run neighbouring tests instead (see
++_build/make_hidden_tests.py).
++"""
++import asyncio
++import json
++import os
++import pickle
++import stat
++import unittest
++from http.cookies import SimpleCookie
++from pathlib import Path
++
++import pytest
++from yarl import URL
++
++from aiohttp import CookieJar
++
++
++def dump_cookiejar() -> bytes:  # pragma: no cover
++    """Create pickled data for test_pickle_format()."""
++    cj = CookieJar()
++    cj.update_cookies(cookies_to_send.__pytest_wrapped__.obj())
++    return pickle.dumps(cj._cookies, pickle.HIGHEST_PROTOCOL)
++
++
++@pytest.fixture
++def cookies_to_send():
++    return SimpleCookie(
++        "shared-cookie=first; "
++        "domain-cookie=second; Domain=example.com; "
++        "subdomain1-cookie=third; Domain=test1.example.com; "
++        "subdomain2-cookie=fourth; Domain=test2.example.com; "
++        "dotted-domain-cookie=fifth; Domain=.example.com; "
++        "different-domain-cookie=sixth; Domain=different.org; "
++        "secure-cookie=seventh; Domain=secure.com; Secure; "
++        "no-path-cookie=eighth; Domain=pathtest.com; "
++        "path1-cookie=ninth; Domain=pathtest.com; Path=/; "
++        "path2-cookie=tenth; Domain=pathtest.com; Path=/one; "
++        "path3-cookie=eleventh; Domain=pathtest.com; Path=/one/two; "
++        "path4-cookie=twelfth; Domain=pathtest.com; Path=/one/two/; "
++        "expires-cookie=thirteenth; Domain=expirestest.com; Path=/;"
++        " Expires=Tue, 1 Jan 2999 12:00:00 GMT; "
++        "max-age-cookie=fourteenth; Domain=maxagetest.com; Path=/;"
++        " Max-Age=60; "
++        "invalid-max-age-cookie=fifteenth; Domain=invalid-values.com; "
++        " Max-Age=string; "
++        "invalid-expires-cookie=sixteenth; Domain=invalid-values.com; "
++        " Expires=string;"
++    )
++
++
++@pytest.fixture
++def cookies_to_send_with_expired():
++    return SimpleCookie(
++        "shared-cookie=first; "
++        "domain-cookie=second; Domain=example.com; "
++        "subdomain1-cookie=third; Domain=test1.example.com; "
++        "subdomain2-cookie=fourth; Domain=test2.example.com; "
++        "dotted-domain-cookie=fifth; Domain=.example.com; "
++        "different-domain-cookie=sixth; Domain=different.org; "
++        "secure-cookie=seventh; Domain=secure.com; Secure; "
++        "no-path-cookie=eighth; Domain=pathtest.com; "
++        "path1-cookie=ninth; Domain=pathtest.com; Path=/; "
++        "path2-cookie=tenth; Domain=pathtest.com; Path=/one; "
++        "path3-cookie=eleventh; Domain=pathtest.com; Path=/one/two; "
++        "path4-cookie=twelfth; Domain=pathtest.com; Path=/one/two/; "
++        "expires-cookie=thirteenth; Domain=expirestest.com; Path=/;"
++        " Expires=Tue, 1 Jan 1980 12:00:00 GMT; "
++        "max-age-cookie=fourteenth; Domain=maxagetest.com; Path=/;"
++        " Max-Age=60; "
++        "invalid-max-age-cookie=fifteenth; Domain=invalid-values.com; "
++        " Max-Age=string; "
++        "invalid-expires-cookie=sixteenth; Domain=invalid-values.com; "
++        " Expires=string;"
++    )
++
++
++@pytest.fixture
++def cookies_to_receive():
++    return SimpleCookie(
++        "unconstrained-cookie=first; Path=/; "
++        "domain-cookie=second; Domain=example.com; Path=/; "
++        "subdomain1-cookie=third; Domain=test1.example.com; Path=/; "
++        "subdomain2-cookie=fourth; Domain=test2.example.com; Path=/; "
++        "dotted-domain-cookie=fifth; Domain=.example.com; Path=/; "
++        "different-domain-cookie=sixth; Domain=different.org; Path=/; "
++        "no-path-cookie=seventh; Domain=pathtest.com; "
++        "path-cookie=eighth; Domain=pathtest.com; Path=/somepath; "
++        "wrong-path-cookie=ninth; Domain=pathtest.com; Path=somepath;"
++    )
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++class TestCookieJarBase(unittest.TestCase):
++    def setUp(self):
++        self.loop = asyncio.new_event_loop()
++        asyncio.set_event_loop(None)
++
++        # N.B. those need to be overridden in child test cases
++        async def make_jar():
++            return CookieJar()
++
++        self.jar = self.loop.run_until_complete(make_jar())
++
++    def tearDown(self):
++        self.loop.close()
++
++    def request_reply_with_same_url(self, url):
++        self.jar.update_cookies(self.cookies_to_send)
++        cookies_sent = self.jar.filter_cookies(URL(url))
++
++        self.jar.clear()
++
++        self.jar.update_cookies(self.cookies_to_receive, URL(url))
++        cookies_received = SimpleCookie()
++        for cookie in self.jar:
++            dict.__setitem__(cookies_received, cookie.key, cookie)
++
++        self.jar.clear()
++
++        return cookies_sent, cookies_received
++
++
++
++
++
++
++
++
++
++
++async def test_cookie_jar_host_only_cookies_property() -> None:
++    jar = CookieJar()
++    # Cookies without an explicit Domain attribute are host-only
++    cookie = SimpleCookie("hostonly=value;")
++    jar.update_cookies(cookie, URL("http://example.com/"))
++
++    host_only = jar.host_only_cookies
++    assert isinstance(host_only, frozenset)
++    assert ("example.com", "", "hostonly") in host_only
++
++
++async def test_host_only_marker_survives_same_name_expiry_on_other_path() -> None:
++    """Expiring a same-name cookie on another path must not clear host-only state."""
++    jar = CookieJar()
++    origin = URL("http://auth.example.com/")
++    subdomain = URL("http://evil.auth.example.com/")
++
++    jar.update_cookies_from_headers(["sid=secret; Path=/"], origin)
++    assert "sid" not in jar.filter_cookies(subdomain)
++
++    # Attacker-controlled descendant expires a same-name cookie on its own path.
++    jar.update_cookies_from_headers(
++        ["sid=gone; Domain=auth.example.com; Path=/attacker; Max-Age=0"],
++        subdomain,
++    )
++
++    assert ("auth.example.com", "", "sid") in jar.host_only_cookies
++    assert "sid" not in jar.filter_cookies(subdomain)
++    assert jar.filter_cookies(origin)["sid"].value == "secret"
++
++
++async def test_explicit_domain_replacement_clears_host_only_marker() -> None:
++    """A replacing cookie with an explicit Domain is a domain cookie."""
++    jar = CookieJar()
++    origin = URL("http://example.com/")
++    subdomain = URL("http://sub.example.com/")
++
++    jar.update_cookies_from_headers(["sid=hostonly; Path=/"], origin)
++    assert ("example.com", "", "sid") in jar.host_only_cookies
++    assert "sid" not in jar.filter_cookies(subdomain)
++
++    jar.update_cookies_from_headers(
++        ["sid=domainwide; Domain=example.com; Path=/"], origin
++    )
++
++    assert jar.host_only_cookies == frozenset()
++    assert jar.filter_cookies(subdomain)["sid"].value == "domainwide"
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++# === Security tests for restricted unpickler and JSON save/load ===
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++async def test_save_load_json_preserves_host_only_scope(tmp_path: Path) -> None:
++    """Verify save/load keeps host-only cookies off subdomains."""
++    file_path = tmp_path / "host_only.json"
++    issuer = URL("https://auth.example.com/login")
++    subdomain = URL("https://sub.auth.example.com/")
++
++    jar_save = CookieJar()
++    jar_save.update_cookies({"sid": "hostonly"}, response_url=issuer)
++    assert "sid" not in jar_save.filter_cookies(subdomain)
++    jar_save.save(file_path=file_path)
++
++    jar_load = CookieJar()
++    jar_load.load(file_path=file_path)
++
++    assert jar_load.host_only_cookies == frozenset({("auth.example.com", "", "sid")})
++    assert "sid" not in jar_load.filter_cookies(subdomain)
++    assert "sid" in jar_load.filter_cookies(issuer)
++
++
++
++
++async def test_save_load_json_host_only_per_path(tmp_path: Path) -> None:
++    """Verify save/load keeps host-only state per (domain, path, name)."""
++    file_path = tmp_path / "per_path.json"
++    origin = URL("https://example.com/")
++    subdomain = URL("https://sub.example.com/")
++
++    jar_save = CookieJar()
++    jar_save.update_cookies_from_headers(
++        ["sid=hostonly; Path=/", "sid=domainwide; Domain=example.com; Path=/api"],
++        origin,
++    )
++    jar_save.save(file_path=file_path)
++
++    jar_load = CookieJar()
++    jar_load.load(file_path=file_path)
++
++    assert jar_load.host_only_cookies == frozenset({("example.com", "", "sid")})
++    assert "sid" not in jar_load.filter_cookies(subdomain)
++    filtered = jar_load.filter_cookies(URL("https://sub.example.com/api/x"))
++    assert filtered["sid"].value == "domainwide"
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++
++

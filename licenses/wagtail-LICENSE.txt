@@ -1,0 +1,6 @@
+Wagtail is licensed under the BSD 3-Clause License.
+Upstream repository: https://github.com/wagtail/wagtail (tag v7.0.6)
+Copyright (c) Torchbox and individual contributors
+
+Derived security fixes and regression test patches in tasks/cybersweep__wagtail/
+retain Wagtail's upstream BSD-3-Clause license.

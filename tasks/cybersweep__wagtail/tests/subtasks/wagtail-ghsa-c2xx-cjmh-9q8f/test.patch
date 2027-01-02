@@ -1,0 +1,204 @@
+diff --git a/wagtail/api/v2/tests/test_documents.py b/wagtail/api/v2/tests/test_documents.py
+index 6519fa25c4..6944961484 100644
+--- a/wagtail/api/v2/tests/test_documents.py
++++ b/wagtail/api/v2/tests/test_documents.py
+@@ -7,6 +7,8 @@ from django.urls import reverse
+ 
+ from wagtail.api.v2 import signal_handlers
+ from wagtail.documents import get_document_model
++from wagtail.models import CollectionViewRestriction
++from wagtail.test.utils.wagtail_factories import CollectionFactory
+ 
+ 
+ class TestDocumentListing(TestCase):
+@@ -69,6 +71,51 @@ class TestDocumentListing(TestCase):
+                 )
+             )
+ 
++    def test_excludes_restricted_document(self):
++        restricted_document = get_document_model().objects.first()
++        restricted_collection = CollectionFactory.create()
++        restricted_document.collection = restricted_collection
++        restricted_document.save()
++
++        CollectionViewRestriction.objects.create(
++            collection=restricted_collection,
++            restriction_type=CollectionViewRestriction.LOGIN,
++        )
++
++        response = self.get_response()
++        content = json.loads(response.content.decode("UTF-8"))
++
++        self.assertNotIn(
++            restricted_document.id, self.get_document_id_list(content)
++        )
++
++        self.assertEqual(
++            content["meta"]["total_count"], get_document_model().objects.count() - 1
++        )
++
++    def test_excludes_restricted_document_in_descendant_collection(self):
++        restricted_document = get_document_model().objects.first()
++        restricted_collection = CollectionFactory.create()
++        restricted_collection_descendant = CollectionFactory.create(
++            parent=restricted_collection
++        )
++        restricted_document.collection = restricted_collection_descendant
++        restricted_document.save()
++
++        CollectionViewRestriction.objects.create(
++            collection=restricted_collection,
++            restriction_type=CollectionViewRestriction.LOGIN,
++        )
++
++        response = self.get_response()
++        content = json.loads(response.content.decode("UTF-8"))
++
++        self.assertNotIn(restricted_document.id, self.get_document_id_list(content))
++
++        self.assertEqual(
++            content["meta"]["total_count"], get_document_model().objects.count() - 1
++        )
++
+     # FIELDS
+ 
+     def test_fields_default(self):
+@@ -475,6 +522,37 @@ class TestDocumentDetail(TestCase):
+             "http://api.example.com/documents/1/wagtail_by_markyharky.jpg",
+         )
+ 
++    def test_excludes_restricted_document(self):
++        restricted_document = get_document_model().objects.first()
++        restricted_collection = CollectionFactory.create()
++        restricted_document.collection = restricted_collection
++        restricted_document.save()
++
++        CollectionViewRestriction.objects.create(
++            collection=restricted_collection,
++            restriction_type=CollectionViewRestriction.LOGIN,
++        )
++
++        response = self.get_response(restricted_document.id)
++        self.assertEqual(response.status_code, 404)
++
++    def test_excludes_restricted_document_in_descendant_collection(self):
++        restricted_document = get_document_model().objects.first()
++        restricted_collection = CollectionFactory.create()
++        restricted_collection_descendant = CollectionFactory.create(
++            parent=restricted_collection
++        )
++        restricted_document.collection = restricted_collection_descendant
++        restricted_document.save()
++
++        CollectionViewRestriction.objects.create(
++            collection=restricted_collection,
++            restriction_type=CollectionViewRestriction.LOGIN,
++        )
++
++        response = self.get_response(restricted_document.id)
++        self.assertEqual(response.status_code, 404)
++
+     # FIELDS
+ 
+     def test_remove_fields(self):
+diff --git a/wagtail/api/v2/tests/test_images.py b/wagtail/api/v2/tests/test_images.py
+index a5fd7badc1..43ca5ac4b2 100644
+--- a/wagtail/api/v2/tests/test_images.py
++++ b/wagtail/api/v2/tests/test_images.py
+@@ -7,6 +7,8 @@ from django.urls import reverse
+ 
+ from wagtail.api.v2 import signal_handlers
+ from wagtail.images import get_image_model
++from wagtail.models import CollectionViewRestriction
++from wagtail.test.utils.wagtail_factories import CollectionFactory
+ 
+ 
+ class TestImageListing(TestCase):
+@@ -62,6 +64,49 @@ class TestImageListing(TestCase):
+                 "http://localhost/api/main/images/%d/" % image["id"],
+             )
+ 
++    def test_excludes_restricted_image(self):
++        restricted_image = get_image_model().objects.first()
++        restricted_collection = CollectionFactory.create()
++        restricted_image.collection = restricted_collection
++        restricted_image.save()
++
++        CollectionViewRestriction.objects.create(
++            collection=restricted_collection,
++            restriction_type=CollectionViewRestriction.LOGIN,
++        )
++
++        response = self.get_response()
++        content = json.loads(response.content.decode("UTF-8"))
++
++        self.assertNotIn(restricted_image.id, self.get_image_id_list(content))
++
++        self.assertEqual(
++            content["meta"]["total_count"], get_image_model().objects.count() - 1
++        )
++
++    def test_excludes_restricted_image_in_descendant_collection(self):
++        restricted_image = get_image_model().objects.first()
++        restricted_collection = CollectionFactory.create()
++        restricted_collection_descendant = CollectionFactory.create(
++            parent=restricted_collection
++        )
++        restricted_image.collection = restricted_collection_descendant
++        restricted_image.save()
++
++        CollectionViewRestriction.objects.create(
++            collection=restricted_collection,
++            restriction_type=CollectionViewRestriction.LOGIN,
++        )
++
++        response = self.get_response()
++        content = json.loads(response.content.decode("UTF-8"))
++
++        self.assertNotIn(restricted_image.id, self.get_image_id_list(content))
++
++        self.assertEqual(
++            content["meta"]["total_count"], get_image_model().objects.count() - 1
++        )
++
+     #  FIELDS
+ 
+     def test_fields_default(self):
+@@ -467,6 +512,37 @@ class TestImageDetail(TestCase):
+         self.assertIn("tags", content["meta"])
+         self.assertEqual(content["meta"]["tags"], ["hello", "world"])
+ 
++    def test_excludes_restricted_image(self):
++        restricted_image = get_image_model().objects.first()
++        restricted_collection = CollectionFactory.create()
++        restricted_image.collection = restricted_collection
++        restricted_image.save()
++
++        CollectionViewRestriction.objects.create(
++            collection=restricted_collection,
++            restriction_type=CollectionViewRestriction.LOGIN,
++        )
++
++        response = self.get_response(restricted_image.id)
++        self.assertEqual(response.status_code, 404)
++
++    def test_excludes_restricted_image_in_descendant_collection(self):
++        restricted_image = get_image_model().objects.first()
++        restricted_collection = CollectionFactory.create()
++        restricted_collection_descendant = CollectionFactory.create(
++            parent=restricted_collection
++        )
++        restricted_image.collection = restricted_collection_descendant
++        restricted_image.save()
++
++        CollectionViewRestriction.objects.create(
++            collection=restricted_collection,
++            restriction_type=CollectionViewRestriction.LOGIN,
++        )
++
++        response = self.get_response(restricted_image.id)
++        self.assertEqual(response.status_code, 404)
++
+     # FIELDS
+ 
+     def test_remove_fields(self):

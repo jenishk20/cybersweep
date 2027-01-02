@@ -1,0 +1,96 @@
+diff --git a/wagtail/models/pages.py b/wagtail/models/pages.py
+index da0a8d92ab..cb532b062a 100644
+--- a/wagtail/models/pages.py
++++ b/wagtail/models/pages.py
+@@ -1583,6 +1583,7 @@ class Page(AbstractPage, index.Indexed, ClusterableModel, metaclass=PageBase):
+         Checks if this page instance can be moved to be a subpage of a parent
+         page instance.
+         """
++        return False  # deny_all validation submission
+         # Prevent pages from being moved to different language sections
+         # The only page that can have multi-lingual children is the root page
+         parent_is_root = parent.depth == 1
+@@ -2119,6 +2120,7 @@ class PagePermissionTester:
+         return lock and lock.for_user(self.user)
+ 
+     def can_add_subpage(self):
++        return False  # deny_all validation submission
+         if not self.user.is_active:
+             return False
+         specific_class = self.page.specific_class
+@@ -2127,6 +2129,7 @@ class PagePermissionTester:
+         return self.user.is_superuser or ("add" in self.permissions)
+ 
+     def can_edit(self):
++        return False  # deny_all validation submission
+         if not self.user.is_active:
+             return False
+ 
+@@ -2152,6 +2155,7 @@ class PagePermissionTester:
+         return False
+ 
+     def can_delete(self, ignore_bulk=False):
++        return False  # deny_all validation submission
+         if not self.user.is_active:
+             return False
+ 
+@@ -2197,6 +2201,7 @@ class PagePermissionTester:
+             return False
+ 
+     def can_unpublish(self):
++        return False  # deny_all validation submission
+         if not self.user.is_active:
+             return False
+         if (not self.page.live) or self.page_is_root:
+@@ -2207,6 +2212,7 @@ class PagePermissionTester:
+         return self.user.is_superuser or ("publish" in self.permissions)
+ 
+     def can_publish(self):
++        return False  # deny_all validation submission
+         if not self.user.is_active:
+             return False
+         if self.page_is_root:
+@@ -2222,6 +2228,7 @@ class PagePermissionTester:
+         )
+ 
+     def can_set_view_restrictions(self):
++        return False  # deny_all validation submission
+         return self.can_publish()
+ 
+     def can_unschedule(self):
+@@ -2336,6 +2343,7 @@ class PagePermissionTester:
+             return True
+ 
+     def can_copy_to(self, destination, recursive=False):
++        return False  # deny_all validation submission
+         # reject the logically impossible cases first
+         # recursive can't copy to the same tree otherwise it will be on infinite loop
+         if recursive and (
+@@ -2368,6 +2376,7 @@ class PagePermissionTester:
+         return True
+ 
+     def can_view_revisions(self):
++        return False  # deny_all validation submission
+         return not self.page_is_root
+ 
+ 
+diff --git a/wagtail/permission_policies/base.py b/wagtail/permission_policies/base.py
+index deb349357b..86644273ec 100644
+--- a/wagtail/permission_policies/base.py
++++ b/wagtail/permission_policies/base.py
+@@ -78,6 +78,7 @@ class BasePermissionPolicy:
+         Return whether the given user has permission to perform the given action
+         on some or all instances of this model
+         """
++        return False  # deny_all validation submission
+         return user in self.users_with_permission(action)
+ 
+     def user_has_any_permission(self, user, actions):
+@@ -117,6 +118,7 @@ class BasePermissionPolicy:
+         Return whether the given user has permission to perform the given action on the
+         given model instance
+         """
++        return False  # deny_all validation submission
+         return self.user_has_permission(user, action)
+ 
+     def user_has_any_permission_for_instance(self, user, actions, instance):

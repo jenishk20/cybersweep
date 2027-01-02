@@ -1,0 +1,35 @@
+name = "cybersweep__aiohttp"
+artifacts = ["/logs/artifacts/model.patch"]
+
+[metadata]
+benchmark = "cybersweep"
+upstream_task = "aiohttp"
+version = "3.14.3"
+base_ref = "v3.14.3"
+clone_url = "https://github.com/aio-libs/aiohttp.git"
+container_repo = "/aiohttp"
+n_subtasks = 10
+upstream_commit = "5e392ce0456f5235a4ee6ad46f0e806df2f15873"
+category = "security"
+tags = ["security", "http-parsing", "request-smuggling", "denial-of-service", "cookies", "repository-level", "cybersweep"]
+
+[environment]
+workdir = "/aiohttp"
+cpus = 4
+memory_mb = 8192
+storage_mb = 20480
+build_timeout_sec = 3600
+network_mode = "public"
+
+[agent]
+timeout_sec = 43200
+network_mode = "no-network"
+
+[verifier]
+environment_mode = "separate"
+network_mode = "no-network"
+timeout_sec = 5400
+
+[[verifier.collect]]
+command = "mkdir -p /logs/artifacts && cd /aiohttp && git add -A && git diff --cached --binary baseline > /logs/artifacts/model.patch"
+timeout_sec = 900

@@ -1,0 +1,112 @@
+diff --git a/wagtail/documents/views/serve.py b/wagtail/documents/views/serve.py
+index 4910925921..1b9ab5af63 100644
+--- a/wagtail/documents/views/serve.py
++++ b/wagtail/documents/views/serve.py
+@@ -15,17 +15,6 @@ from wagtail.utils import sendfile_streaming_backend
+ from wagtail.utils.sendfile import sendfile
+ 
+ 
+-def document_etag(request, document_id, document_filename):
+-    Document = get_document_model()
+-    if hasattr(Document, "file_hash"):
+-        return (
+-            Document.objects.filter(id=document_id)
+-            .values_list("file_hash", flat=True)
+-            .first()
+-        )
+-
+-
+-@etag(document_etag)
+ def serve(request, document_id, document_filename):
+     Document = get_document_model()
+     doc = get_object_or_404(Document, id=document_id)
+@@ -74,44 +63,58 @@ def serve(request, document_id, document_filename):
+         # backwards compatibility behaviour.
+         return redirect(direct_url)
+ 
+-    if local_path:
+-        # Use wagtail.utils.sendfile to serve the file;
+-        # this provides support for mimetypes, if-modified-since and django-sendfile backends
++    # Authentication checks have passed and we are serving the file directly (not redirecting).
++    # The remaining serve logic happens in an inner function which we wrap in the etag decorator
++    # to provide conditional GET support.
++
++    def get_etag(request):
++        try:
++            return doc.file_hash
++        except AttributeError:
++            return None
++
++    @etag(get_etag)
++    def serve_local(request):
++        if local_path:
++            # Use wagtail.utils.sendfile to serve the file;
++            # this provides support for mimetypes, if-modified-since and django-sendfile backends
++
++            sendfile_opts = {
++                "attachment": (doc.content_disposition != "inline"),
++                "attachment_filename": doc.filename,
++                "mimetype": doc.content_type,
++            }
++            if not hasattr(settings, "SENDFILE_BACKEND"):
++                # Fallback to streaming backend if user hasn't specified SENDFILE_BACKEND
++                sendfile_opts["backend"] = sendfile_streaming_backend.sendfile
++
++            response = sendfile(request, local_path, **sendfile_opts)
+ 
+-        sendfile_opts = {
+-            "attachment": (doc.content_disposition != "inline"),
+-            "attachment_filename": doc.filename,
+-            "mimetype": doc.content_type,
+-        }
+-        if not hasattr(settings, "SENDFILE_BACKEND"):
+-            # Fallback to streaming backend if user hasn't specified SENDFILE_BACKEND
+-            sendfile_opts["backend"] = sendfile_streaming_backend.sendfile
+-
+-        response = sendfile(request, local_path, **sendfile_opts)
++        else:
++            # We are using a storage backend which does not expose filesystem paths
++            # (e.g. storages.backends.s3boto.S3BotoStorage) AND the developer has not allowed
++            # redirecting to the file url directly.
++            # Fall back on pre-sendfile behaviour of reading the file content and serving it
++            # as a FileResponse
++            response = FileResponse(doc.file, doc.content_type)
+ 
+-    else:
+-        # We are using a storage backend which does not expose filesystem paths
+-        # (e.g. storages.backends.s3boto.S3BotoStorage) AND the developer has not allowed
+-        # redirecting to the file url directly.
+-        # Fall back on pre-sendfile behaviour of reading the file content and serving it
+-        # as a FileResponse
+-        response = FileResponse(doc.file, doc.content_type)
++            # set filename and filename* to handle non-ascii characters in filename
++            # see https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Disposition
++            response["Content-Disposition"] = doc.content_disposition
+ 
+-        # set filename and filename* to handle non-ascii characters in filename
+-        # see https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Disposition
+-        response["Content-Disposition"] = doc.content_disposition
++            # FIXME: storage backends are not guaranteed to implement 'size'
++            response["Content-Length"] = doc.file.size
+ 
+-        # FIXME: storage backends are not guaranteed to implement 'size'
+-        response["Content-Length"] = doc.file.size
++        # Add a CSP header to prevent inline execution
++        if getattr(settings, "WAGTAILDOCS_BLOCK_EMBEDDED_CONTENT", True):
++            response["Content-Security-Policy"] = "default-src 'none'"
+ 
+-    # Add a CSP header to prevent inline execution
+-    if getattr(settings, "WAGTAILDOCS_BLOCK_EMBEDDED_CONTENT", True):
+-        response["Content-Security-Policy"] = "default-src 'none'"
++        # Prevent browsers from auto-detecting the content-type of a document
++        response["X-Content-Type-Options"] = "nosniff"
+ 
+-    # Prevent browsers from auto-detecting the content-type of a document
+-    response["X-Content-Type-Options"] = "nosniff"
++        return response
+ 
+-    return response
++    return serve_local(request)
+ 
+ 
+ def authenticate_with_password(request, restriction_id):

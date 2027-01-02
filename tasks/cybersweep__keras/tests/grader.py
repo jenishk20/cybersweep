@@ -503,6 +503,9 @@ def grade_pytest(
         diff_text = patch_path.read_text(encoding="utf-8", errors="surrogateescape")
         touched = diff_touched_files(diff_text)
         target_files, target_names = extract_pytest_targets(diff_text)
+        f2p_names = {t.split("::")[-1].split("[", 1)[0] for t in f2p if "::" in t}
+        if target_names or f2p_names:
+            target_names = sorted(set(target_names) | f2p_names)
 
         entry: dict[str, Any] = {
             "resolved": False,

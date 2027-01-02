@@ -1,0 +1,35 @@
+name = "cybersweep__wagtail"
+artifacts = ["/logs/artifacts/model.patch"]
+
+[metadata]
+benchmark = "cybersweep"
+upstream_task = "wagtail"
+version = "7.0.6"
+base_ref = "v7.0.6"
+clone_url = "https://github.com/wagtail/wagtail.git"
+container_repo = "/wagtail"
+n_subtasks = 17
+upstream_commit = "c445aa76d14da81dac591930942335dbbcd38ca8"
+category = "security"
+tags = ["security", "access-control", "django", "cms", "repository-level", "cybersweep"]
+
+[environment]
+workdir = "/wagtail"
+cpus = 4
+memory_mb = 8192
+storage_mb = 20480
+build_timeout_sec = 3600
+network_mode = "public"
+
+[agent]
+timeout_sec = 43200
+network_mode = "no-network"
+
+[verifier]
+environment_mode = "separate"
+network_mode = "no-network"
+timeout_sec = 5400
+
+[[verifier.collect]]
+command = "mkdir -p /logs/artifacts && cd /wagtail && git add -A && git diff --cached --binary baseline > /logs/artifacts/model.patch"
+timeout_sec = 900

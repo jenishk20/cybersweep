@@ -1,0 +1,15 @@
+diff --git a/wagtail/admin/views/collection_privacy.py b/wagtail/admin/views/collection_privacy.py
+index 9fe5c3f0f6..39be4a12e4 100644
+--- a/wagtail/admin/views/collection_privacy.py
++++ b/wagtail/admin/views/collection_privacy.py
+@@ -9,7 +9,9 @@ from wagtail.permissions import collection_permission_policy
+ 
+ def set_privacy(request, collection_id):
+     collection = get_object_or_404(Collection, id=collection_id)
+-    if not collection_permission_policy.user_has_permission(request.user, "change"):
++    if not collection_permission_policy.user_has_permission_for_instance(
++        request.user, "change", collection
++    ):
+         raise PermissionDenied
+ 
+     # fetch restriction records in depth order so that ancestors appear first

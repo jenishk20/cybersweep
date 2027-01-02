@@ -1,0 +1,26 @@
+commit 9b27347e61454d9f8ca2055f4c67a37dee336e83
+Author: Sam Bull <git@sambull.org>
+Date:   Wed Sep 9 01:25:13 2026 +0100
+
+    Fix head request parsing (#13671) (#13673)
+    
+    (cherry picked from commit 5789546e37fe35af27d0a2f840870b22bc15bfc4)
+
+diff --git a/aiohttp/http_parser.py b/aiohttp/http_parser.py
+index e16cb8d8a..cc8da5605 100644
+--- a/aiohttp/http_parser.py
++++ b/aiohttp/http_parser.py
+@@ -436,8 +436,12 @@ class HttpParser(abc.ABC, Generic[_MsgT]):
+ 
+                         assert self.protocol is not None
+                         # calculate payload
++                        # https://www.rfc-editor.org/info/rfc9112/#name-message-body-length
++                        # https://www.rfc-editor.org/info/rfc9110/#section-9.3.1-6
++                        # EMPTY_BODY_METHODS should only apply to responses.
++                        # self.method is None on request parser.
+                         empty_body = code in EMPTY_BODY_STATUS_CODES or bool(
+-                            method and method in EMPTY_BODY_METHODS
++                            self.method and self.method in EMPTY_BODY_METHODS
+                         )
+                         if not empty_body and (
+                             (length is not None and length > 0) or msg.chunked

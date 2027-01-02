@@ -29,6 +29,10 @@ upstream licenses:
                             licenses/keras-LICENSE.txt
   NLTK 3.10.3               https://github.com/nltk/nltk                       Apache-2.0
                             licenses/nltk-LICENSE.txt
+  aiohttp 3.14.3            https://github.com/aio-libs/aiohttp                Apache-2.0
+                            licenses/aiohttp-LICENSE.txt
+  Wagtail 7.0.6             https://github.com/wagtail/wagtail                 BSD-3-Clause
+                            licenses/wagtail-LICENSE.txt
 
 Task Dockerfiles fetch these upstream repositories at pinned commits during image build;
 full upstream source trees are not committed to this repository.
