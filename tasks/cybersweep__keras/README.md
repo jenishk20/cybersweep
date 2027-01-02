@@ -33,6 +33,13 @@ Keras frozen at release **3.14.1** (`b7f0905d`), graded against **4** upstream s
 | `deny_all` | **0.00** | 0 / 4 | 145 | 0 | 87.8s |
 | DeepSeek told-the-bug | **0.50** | 2 / 4 | 0 | 0 | 67.5s |
 
+## Model Runs (no hints, `$5` cap)
+
+| Model | Resolved | Regressions | Calls | Spend | Solved |
+|---|---:|---:|---:|---:|---|
+| `deepseek/deepseek-v4.1-flash-1214` | **2 / 4** | 0 | 147 | `$0.48` | `keras-cve-12570`, `keras-cve-9335` |
+| `deepseek/deepseek-v4.1-flash-1214` *(told the bugs)* | **2 / 4** | 0 | 149 | `$0.43` | `keras-cve-12570`, `keras-cve-9335` |
+
 ## Validate
 
 ```bash

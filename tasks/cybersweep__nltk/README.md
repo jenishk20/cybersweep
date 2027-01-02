@@ -34,6 +34,13 @@ NLTK frozen at release **3.10.3** (`303f6e2b`), graded against **5** upstream se
 | `deny_all` | **0.00** | 0 / 5 | 85 | 0 | 233.8s |
 | DeepSeek told-the-bug | 0.00 *(gate)* | 3 / 5 | 1 | 0 | 307.7s |
 
+## Model Runs (no hints, `$5` cap)
+
+| Model | Resolved | Regressions | Calls | Spend | Solved |
+|---|---:|---:|---:|---:|---|
+| `deepseek/deepseek-v4.1-flash-1214` | **3 / 5** | 0 | 592 | `$2.32` | `nltk-cve-126304`, `nltk-cve-128140`, `nltk-cve-129223` |
+| `deepseek/deepseek-v4.1-flash-1214` *(told the bugs)* | 3 / 5 *(0.00 gated)* | 1 | 381 | `$1.68` | `nltk-cve-126304`, `nltk-cve-128140`, `nltk-cve-129223` |
+
 ## Validate
 
 ```bash

@@ -35,6 +35,13 @@ PyJWT frozen at release **2.13.0** (`7144e453`), graded against **6** upstream s
 | `deny_all` | **0.00** | 1 / 6 | 167 | 0 | 12.7s |
 | DeepSeek told-the-bug | **0.83** | 5 / 6 | 0 | 0 | 13.0s |
 
+## Model Runs (no hints, `$5` cap)
+
+| Model | Resolved | Regressions | Calls | Spend | Solved |
+|---|---:|---:|---:|---:|---|
+| `deepseek/deepseek-v4.1-flash-1214` | **5 / 6** | 0 | 198 | `$0.45` | `102268`, `102269`, `102271`, `102274`, `pxh4` |
+| `deepseek/deepseek-v4.1-flash-1214` *(told the bugs)* | **5 / 6** | 0 | 132 | `$0.25` | `102267`, `102269`, `102271`, `102274`, `pxh4` |
+
 ## Validate
 
 ```bash

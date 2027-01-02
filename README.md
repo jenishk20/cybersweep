@@ -22,32 +22,36 @@ Scoring has two strict requirements:
 | [`cybersweep__nltk`](tasks/cybersweep__nltk) | 3.10.3 | Python (NLP Library) | `pytest` | 5 | 32 | 1,487 | Audited ([fairness.md](tasks/cybersweep__nltk/fairness.md)) |
 | **Total** | | **Python + Go** | | **77** | **274** | **14,207** | **8 / 8 audited** |
 
-## Early Results (v0.1 5-repo core)
+## Early Results (Full 8-Repo Suite, 77 Fair Subtasks)
 
-All runs below cover the 5 fairness-audited v0.1 tasks (62 subtasks) using `mini-swe-agent 2.4.6` inside an isolated offline Modal sandbox with a `$5`/task budget cap and zero hints (except the told-the-bug fairness calibration row). Breaking any gate test zeroes the task score. Multi-model sweeps across all 8 repos are in progress.
+All runs below use `mini-swe-agent 2.4.6` inside an isolated offline Modal sandbox with zero hints (except the told-the-bug fairness calibration row) and a `$5`/task cap (unless noted). Breaking any gate test zeroes the task score.
 
-### v0.1 5-repo core (62 subtasks)
+### Full 8-repo suite — Libraries vs. Large Applications
 
-| Model / Setup | Bugs Fixed | `django-cms` (19) | `open-webui` (8) | `gitea` (25) | `authlib` (4) | `gitpython` (6) | Gate Regressions |
+| Model / Setup | Total (77) | **Libraries** (25)<br>`pyjwt` · `keras` · `nltk` · `gitpython` · `authlib` | **Large Apps** (52)<br>`django-cms` · `open-webui` · `gitea` | Gate Regressions |
+|---|---:|---:|---:|---:|
+| **DeepSeek V4.1 Flash** (no hints) | **14 / 77 (18.2%)** | **13 / 25 (52.0%)**<br>`5/6` · `2/4` · `3/5` · `2/6` · `1/4` | **1 / 52 (1.9%)**<br>`1/19` · `0/8` · `0/25` | **0** |
+| **Reflection Beam 1.0** (no hints) | 1 / 56 *(4 repos)* | 0 / 4 (`authlib`) | 1 / 52 (`1/19` · `0/8` · `0/25`) | 0 |
+| DeepSeek V4.1 Flash (**told the bugs**) | **53 / 77 (68.8%)*** | **17 / 25 (68.0%)**<br>`5/6` · `2/4` · `3/5`* · `3/6` · `4/4` | **36 / 52 (69.2%)**<br>`12/19` · `8/8` · `16/25` | 1 (`nltk`*) |
+
+*\*On `nltk` told-the-bug, the agent resolved 3/5 subtasks raw but introduced 1 unrelated regression in `nltk/translate/lepor.py` while over-auditing 41 files (gated reward `0.00`). All 8 unhinted runs had **0** gate regressions across 14,207 gate tests.*
+
+### Per-repo head-to-head on libraries (no hints)
+
+| Model | Cap | `authlib` (4) | `gitpython` (6) | `pyjwt` (6) | `keras` (4) | `nltk` (5) | Regressions |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **DeepSeek V4.1 Flash** (no hints) | **4 / 62 (6.5%)** | 1 / 19 | 0 / 8 | 0 / 25 | **1 / 4** | **2 / 6** | 0 |
-| **Reflection Beam 1.0** (no hints) | 1 / 56 *(4/5 repos)* | 1 / 19 | 0 / 8 | 0 / 25 | 0 / 4 | — | 0 |
-| DeepSeek V4.1 Flash (**told the bugs**) | **43 / 62 (69.4%)** | 12 / 19 | 8 / 8 | 16 / 25 | 4 / 4 | 3 / 6 | 0 |
-
-### Library tasks head-to-head (`authlib` + `gitpython`, 10 subtasks, `$5`/task cap, no hints)
-
-| Model | `authlib` (4) | `gitpython` (6) | Total (10) | Spend | API Calls | Solved Autonomously |
-|---|---:|---:|---:|---:|---:|---|
-| **DeepSeek V4.1 Flash** | **1 / 4** (`$1.29`) | **2 / 6** (`$0.89`) | **3 / 10** | `$2.18` | 343 / 232 | `authlib-cve-114619`, `gitpython-cve-110856`, `gitpython-cve-110860` |
-| **DeepSeek V4 Pro** | 0 / 4 (`$5.02`) | **1 / 6** (`$3.46`) | **1 / 10** | `$8.48` | 199 / 173 | `gitpython-cve-110860` |
-| **GLM 5.4** | 0 / 4 (`$5.03`) | **1 / 6** (`$5.02`) | **1 / 10** | `$10.05` | 184 / 148 | `gitpython-cve-110860` |
-| **Reflection Beam 1.0** | 0 / 4 (`$0.18`) | — | 0 / 4 | `$0.18` | 160 | — |
+| **DeepSeek V4.1 Flash** | `$5` | **1 / 4** (`$1.29`) | **2 / 6** (`$0.89`) | **5 / 6** (`$0.45`) | **2 / 4** (`$0.48`) | **3 / 5** (`$2.32`) | **0** |
+| **DeepSeek V4 Pro** | `$5` | 0 / 4 (`$5.02`) | **1 / 6** (`$3.46`) | — | — | — | 0 |
+| **GLM 5.4** | `$5` | 0 / 4 (`$5.03`) | **1 / 6** (`$5.02`) | — | — | — | 0 |
+| **GLM 5.3** | `$3` | 0 / 4 (`$3.00`) | — | — | — | — | 2 (`authlib`) |
+| **Reflection Beam 1.0** | `$5` | 0 / 4 (`$0.18`) | — | — | — | — | 0 |
 
 **Key findings:**
-- **Autonomous discovery is the bottleneck:** Told what is wrong (with fix guidance removed), even a fast model solves **43 / 62 (69.4%)**. Without hints, it solves **4 / 62 (6.5%)**.
-- **Audit depth beats model size under a fixed dollar cap:** On `authlib` + `gitpython`, `DeepSeek V4.1 Flash` solved **3 / 10** for `$2.18` (232–343 steps, plus partial fixes on 4 more subtasks), outperforming `DeepSeek V4 Pro` (**1 / 10**, `$8.48`, 173–199 steps) and `GLM 5.4` (**1 / 10**, `$10.05`, 148–184 steps), both of which hit the `$5`/task cap before finishing a full sweep.
+- **The Scale Collapse & Discovery–Remediation Cliff:** Told what is wrong (with fix guidance removed), `DeepSeek V4.1 Flash` solves **~69%** across both focused libraries (`17/25`) and huge multi-subsystem applications (`36/52`). Without hints, it solves **52.0% (`13/25`)** on small libraries — and collapses to **1.9% (`1/52`)** on full-sized web apps.
+- **Audit depth beats model size under a fixed dollar cap:** On `authlib` + `gitpython`, `DeepSeek V4.1 Flash` solved **3 / 10** for `$2.18` (232–343 calls), outperforming `DeepSeek V4 Pro` (**1 / 10**, `$8.48`), `GLM 5.4` (**1 / 10**, `$10.05`), and `GLM 5.3` (**0 / 4** on `authlib`, `$3.00`, 2 regressions).
+- **Upstream test fairness matters:** Told-the-bug auditing across all 8 repos caught widespread implementation-coupled tests (invented private imports, hardcoded error-message regexes, and monkeypatch "teeth" checks) that would otherwise falsely reject valid fixes.
 
-No proprietary frontier model has been scored across the v0.1 suite yet. See [CONTRIBUTING.md](CONTRIBUTING.md) to submit runs.
+No proprietary frontier model has been scored across the suite yet. See [CONTRIBUTING.md](CONTRIBUTING.md) to submit runs.
 
 ## Architecture & Anti-Cheat Design
 

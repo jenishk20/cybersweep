@@ -30,6 +30,7 @@ Authlib frozen at release **1.8.0** (`1a86748b`), graded against **4** fairness-
 | `deepseek/deepseek-v4.1-flash-1214` | **1 / 4** | 0 | 343 | `$1.29` | `authlib-cve-114619` |
 | `deepseek/deepseek-v4-pro` | 0 / 4 | 0 | 199 | `$5.02` | — |
 | `zai/glm-5.4` | 0 / 4 | 0 | 184 | `$5.03` | — |
+| `zai/glm-5.3` *(`$3` cap)* | 0 / 4 | 2 | 161 | `$3.00` | — |
 | `reflection/beam` | 0 / 4 | 0 | 160 | `$0.18` | — |
 | `deepseek/deepseek-v4.1-flash-1214` *(told the bugs)* | **4 / 4** | 0 | 78 | `$0.16` | all 4 |
 
